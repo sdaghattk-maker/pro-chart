@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Pro Chart</title>
+<script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
 <style>
   html,body{margin:0;height:100%;background:#0e1117;color:#c9d1d9;font-family:sans-serif}
   #bar{display:flex;gap:6px;padding:6px;flex-wrap:wrap;align-items:center}
   button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px}
   button.on{background:#26a69a;color:#000}
-  #chart{width:100%;height:55%;min-height:300px}
-  #log{font-size:12px;padding:6px 8px;color:#f0b429;white-space:pre-wrap;direction:ltr}
+  #chart{width:100%;height:calc(100% - 90px)}
   #foot{font-size:11px;padding:4px 8px;color:#6b7280}
+  #status{font-size:13px}
 </style>
 </head>
 <body>
@@ -21,39 +22,27 @@
     <option>BNBUSDT</option><option>XRPUSDT</option>
   </select>
   <span id="tfs"></span>
+  <span id="status"></span>
 </div>
 <div id="chart"></div>
-<div id="log">شروع...</div>
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
 
 <script>
-const logEl=document.getElementById('log');
-const log=t=>{logEl.textContent+='\n'+t;};
-window.onerror=(m,u,l)=>log('JS ERROR: '+m+' line '+l);
-
-const LIBS=[
-  'https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js',
-  'https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js',
-  'https://cdnjs.cloudflare.com/ajax/libs/lightweight-charts/4.1.1/lightweight-charts.standalone.production.js'
-];
-function loadScript(u){
-  return new Promise((res,rej)=>{
-    const s=document.createElement('script');
-    s.src=u;s.onload=res;s.onerror=()=>rej(new Error('fail '+u));
-    document.head.appendChild(s);
-  });
-}
-async function loadLib(){
-  for(const u of LIBS){
-    try{await loadScript(u);if(window.LightweightCharts){log('کتابخانه OK: '+u.split('/')[2]);return true;}}
-    catch(e){log('کتابخانه ناموفق: '+u.split('/')[2]);}
-  }
-  return false;
-}
-
 const TFS=['1m','5m','15m','1h','4h','1d'];
-let sym='BTCUSDT',tf='5m',src=null,timer=null;
-let chart,candles,vol,e21,e200;
+let sym='BTCUSDT', tf='5m', src=null, timer=null;
+
+const chart=LightweightCharts.createChart(document.getElementById('chart'),{
+  autoSize:true,
+  layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
+  grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
+  timeScale:{timeVisible:true,secondsVisible:false},
+  rightPriceScale:{borderColor:'#2a3140'}
+});
+const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+const vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:''});
+vol.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0}});
+const e21=chart.addLineSeries({color:'#00bcd4',lineWidth:1,priceLineVisible:false});
+const e200=chart.addLineSeries({color:'#ff5252',lineWidth:2,priceLineVisible:false});
 
 function ema(arr,p){
   const k=2/(p+1),out=[];let prev=null;
@@ -61,3 +50,79 @@ function ema(arr,p){
     if(i<p-1){out.push(null);return;}
     prev=prev===null?arr.slice(0,p).reduce((a,b)=>a+b)/p:v*k+prev*(1-k);
     out.push(prev);
+  });
+  return out;
+}
+const volColor=(o,c)=>c>=o?'#26a69a66':'#ef535066';
+const msg=t=>document.getElementById('status').textContent=t;
+
+async function bin(base,s,t,n){
+  const r=await fetch(`${base}/api/v3/klines?symbol=${s}&interval=${t}&limit=${n}`);
+  const rows=await r.json();
+  if(!Array.isArray(rows))throw new Error('bad');
+  return rows.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]}));
+}
+
+const SOURCES=[
+  {name:'Binance-Data',get:(s,t,n)=>bin('https://data-api.binance.vision',s,t,n)},
+  {name:'Binance',get:(s,t,n)=>bin('https://api.binance.com',s,t,n)},
+  {name:'Bybit',get:async(s,t,n)=>{
+    const m={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
+    const r=await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${s}&interval=${m[t]}&limit=${n}`);
+    const j=await r.json();
+    if(!j.result||!j.result.list)throw new Error('bad');
+    return j.result.list.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
+  }},
+  {name:'OKX',get:async(s,t,n)=>{
+    const m={'1m':'1m','5m':'5m','15m':'15m','1h':'1H','4h':'4H','1d':'1D'};
+    const inst=s.replace('USDT','-USDT');
+    const r=await fetch(`https://www.okx.com/api/v5/market/candles?instId=${inst}&bar=${m[t]}&limit=${Math.min(n,300)}`);
+    const j=await r.json();
+    if(!j.data)throw new Error('bad');
+    return j.data.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
+  }}
+];
+
+async function load(){
+  if(timer){clearInterval(timer);timer=null;}
+  msg('در حال بارگذاری...');
+  let d=null;
+  for(const s of SOURCES){
+    try{
+      const x=await s.get(sym,tf,1000);
+      if(x&&x.length){d=x;src=s;break;}
+    }catch(e){}
+  }
+  if(!d){msg('خطا: هیچ منبعی جواب نداد. VPN را روشن/خاموش کنید');return;}
+  candles.setData(d.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  vol.setData(d.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
+  const closes=d.map(x=>x.close);
+  const line=a=>a.map((v,i)=>v===null?null:{time:d[i].time,value:v}).filter(Boolean);
+  e21.setData(line(ema(closes,21)));
+  e200.setData(line(ema(closes,200)));
+  chart.timeScale().fitContent();
+  msg(src.name+' | '+d[d.length-1].close);
+  timer=setInterval(async()=>{
+    try{
+      const x=await src.get(sym,tf,3);
+      x.forEach(c=>{
+        candles.update({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close});
+        vol.update({time:c.time,value:c.volume,color:volColor(c.open,c.close)});
+      });
+      msg(src.name+' | '+x[x.length-1].close);
+    }catch(e){}
+  },3000);
+}
+
+const tfBox=document.getElementById('tfs');
+TFS.forEach(t=>{
+  const b=document.createElement('button');
+  b.textContent=t; if(t===tf)b.className='on';
+  b.onclick=()=>{tf=t;[...tfBox.children].forEach(x=>x.className='');b.className='on';load();};
+  tfBox.appendChild(b);
+});
+document.getElementById('sym').onchange=e=>{sym=e.target.value;load();};
+load();
+</script>
+</body>
+</html>
