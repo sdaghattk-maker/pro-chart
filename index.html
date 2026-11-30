@@ -7,20 +7,23 @@
 <meta http-equiv="Pragma" content="no-cache">
 <title>Pro Chart</title>
 <style>
+  *{box-sizing:border-box}
   html,body{margin:0;background:#0e1117;color:#c9d1d9;font-family:sans-serif}
   #bar{padding:6px}
-  .row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
-  button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px}
-  select{max-width:48%}
+  .row{display:flex;gap:6px;margin-bottom:6px;align-items:center}
+  .scroll{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .scroll button{flex:none}
+  button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px;font-size:13px}
+  select{flex:1;min-width:0}
   button.on{background:#26a69a;color:#000}
-  #chart{width:100%;height:320px}
-  #rsi{width:100%;height:110px}
-  #status{font-size:12px;color:#f0b429;direction:ltr}
+  #chart{position:relative;width:100%;height:46vh;min-height:280px;overflow:hidden}
+  #rsi{position:relative;width:100%;height:100px;overflow:hidden}
+  #status{font-size:12px;color:#f0b429;direction:ltr;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   details{border-top:1px solid #1b2029}
   summary{padding:9px 8px;font-size:13px;cursor:pointer;color:#9aa4b2;direction:rtl;text-align:right}
   #stats,#scan,#val,#help{font-size:12px;padding:4px 10px 10px;white-space:pre-wrap;direction:rtl;text-align:right;line-height:1.8}
   #scanBox{padding:4px 10px;direction:rtl;text-align:right;display:flex;gap:6px;flex-wrap:wrap}
-  #foot{font-size:11px;padding:4px 8px;color:#6b7280}
+  #foot{font-size:11px;padding:8px;color:#6b7280}
 </style>
 </head>
 <body>
@@ -35,9 +38,10 @@
       <option value="donchian">شکست کانال + دنباله‌دار</option>
       <option value="meanrev">بازگشت به میانگین</option>
       <option value="regime">شکست کانال + فیلتر رژیم</option>
+      <option value="vwapsd">بازگشت به VWAP (باند ۲σ)</option>
     </select>
   </div>
-  <div class="row" id="tfs"></div>
+  <div class="row scroll" id="tfs"></div>
   <div id="status"></div>
 </div>
 <div id="chart"></div>
@@ -51,7 +55,7 @@
 <details id="d2">
   <summary>🔎 اسکن و اعتبارسنجی (چند دقیقه طول می‌کشد)</summary>
   <div id="scanBox">
-    <button id="scanBtn">اسکن ۴ استراتژی</button>
+    <button id="scanBtn">اسکن همه‌ی استراتژی‌ها</button>
     <button id="valBtn">اعتبارسنجی شکست کانال + رژیم (۴ ساعته)</button>
   </div>
   <div id="scan"></div>
@@ -67,10 +71,11 @@ R: ریسک یک معامله، یعنی فاصله‌ی حد ضرر. «۲R» ی
 درون‌نمونه (۷۰٪): بخش قدیمی‌تر داده. خارج‌نمونه (۳۰٪): بخش جدیدتر که برای تست صادقانه‌تر کنار گذاشته شده.
 دروازه‌ی کیفیت: سیگنال فقط وقتی روی چارت نمایش داده می‌شود که تعداد معاملات کافی باشد، PF و امید ریاضی خوب باشند و در بخش خارج‌نمونه هم رد نشوند.
 L = سیگنال خرید، S = سیگنال فروش (روی کندل بسته‌شده).
+استراتژی VWAP فقط روی ۱۵ دقیقه و ۱ ساعته کار می‌کند.
 هشدار: نتیجه‌ی گذشته آینده را تضمین نمی‌کند. این ابزار توصیه‌ی مالی نیست.</div>
 </details>
 
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
