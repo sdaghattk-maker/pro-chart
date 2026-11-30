@@ -25,6 +25,12 @@
     <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
     <option>BNBUSDT</option><option>XRPUSDT</option>
   </select>
+  <select id="strat">
+    <option value="trend">پولبک روند (قبلی)</option>
+    <option value="donchian">شکست کانال + دنباله‌دار</option>
+    <option value="meanrev">بازگشت به میانگین</option>
+    <option value="regime">شکست کانال + فیلتر رژیم</option>
+  </select>
   <span id="tfs"></span>
   <div id="status"></div>
 </div>
@@ -38,7 +44,7 @@
 
 <details id="d2">
   <summary>🔎 اسکن چندنمادی (چند دقیقه طول می‌کشد)</summary>
-  <div id="scanBox"><button id="scanBtn">شروع اسکن (۵ نماد × ۳ تایم‌فریم)</button></div>
+  <div id="scanBox"><button id="scanBtn">شروع اسکن (۵ نماد × ۳ تایم‌فریم × ۴ استراتژی)</button></div>
   <div id="scan"></div>
 </details>
 
@@ -55,6 +61,6 @@ L = سیگنال خرید، S = سیگنال فروش (روی کندل بسته�
 </details>
 
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
