@@ -1,4 +1,4 @@
-const CFG={fee:0.0004,slip:0.0001,slMult:1.5,tpMult:3,adxMin:20,volMult:1.2,maxBars:48,history:6000,minTrades:30,minPF:1.2};
+const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
 const HTFMAP={'1m':'15m','5m':'1h','15m':'4h','1h':'4h','4h':'1d','1d':'1d'};
@@ -35,7 +35,7 @@ async function loadLib(){
   return false;
 }
 
-let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true;
+let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true;
 let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,syncing=false;
 
 /* ---------- data ---------- */
@@ -131,13 +131,27 @@ function adxCalc(X,p){
   return {atr,diP,diM,adx:rma(dx,p)};
 }
 
-/* ---------- strategy ---------- */
+/* ---------- strategies ---------- */
 function mkS(X,Hx,tfx){
   const n=X.length,C=X.map(x=>x.close),S={};
   S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
   S.rsi=rsiCalc(C,14);
   const A=adxCalc(X,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
   S.va=smaArr(X.map(x=>x.volume),20);
+  S.atrMa=smaArr(S.atr.map(v=>isNaN(v)?0:v),50);
+  S.sma20=smaArr(C,20);
+  S.sd20=new Array(n).fill(NaN);
+  for(let i=19;i<n;i++){
+    const m=S.sma20[i];let q=0;
+    for(let k=i-19;k<=i;k++)q+=(C[k]-m)*(C[k]-m);
+    S.sd20[i]=Math.sqrt(q/20);
+  }
+  S.dh=new Array(n).fill(NaN);S.dl=new Array(n).fill(NaN);
+  for(let i=CFG.don;i<n;i++){
+    let hh=-Infinity,ll=Infinity;
+    for(let k=i-CFG.don;k<i;k++){hh=Math.max(hh,X[k].high);ll=Math.min(ll,X[k].low);}
+    S.dh[i]=hh;S.dl[i]=ll;
+  }
   S.hb=new Array(n).fill(true);S.hs=new Array(n).fill(true);
   S.htfOn=Hx.length>60;
   if(S.htfOn){
@@ -151,7 +165,7 @@ function mkS(X,Hx,tfx){
   }
   return S;
 }
-function sigAt(X,i,S){
+function sigTrend(X,i,S){
   if(i<210)return 0;
   const c=X[i].close,l=X[i].low,h=X[i].high,v=X[i].volume;
   const e21=S.e21[i],e50=S.e50[i],e200=S.e200[i],r=S.rsi[i],rp=S.rsi[i-1],a=S.adx[i],va=S.va[i];
@@ -163,22 +177,57 @@ function sigAt(X,i,S){
   if(S.hs[i]&&c<e200&&e21<e50&&e50<e200&&S.diM[i]>S.diP[i]&&h>=e21&&c<e21&&r<rp&&mx>=55&&r>35)return -1;
   return 0;
 }
-function backtest(X,S,nClosed){
+function sigDon(X,i,S){
+  if(i<210)return 0;
+  const c=X[i].close,e200=S.e200[i];
+  if([S.dh[i],S.dh[i-1],e200,S.atr[i]].some(isNaN))return 0;
+  const pc=X[i-1].close;
+  if(c>S.dh[i]&&pc<=S.dh[i-1]&&S.hb[i]&&c>e200)return 1;
+  if(c<S.dl[i]&&pc>=S.dl[i-1]&&S.hs[i]&&c<e200)return -1;
+  return 0;
+}
+function sigRegime(X,i,S){
+  const d=sigDon(X,i,S);
+  if(!d)return 0;
+  if(isNaN(S.adx[i])||S.adx[i]<25||S.atr[i]<=S.atrMa[i])return 0;
+  return d;
+}
+function sigMean(X,i,S){
+  if(i<210)return 0;
+  const c=X[i].close,m=S.sma20[i],s=S.sd20[i],r=S.rsi[i],a=S.adx[i];
+  if([m,s,r,a,S.atr[i]].some(isNaN)||a>=25)return 0;
+  if(c<m-2*s&&r<30)return 1;
+  if(c>m+2*s&&r>70)return -1;
+  return 0;
+}
+const STRATS={
+  trend:{name:'پولبک روند (قبلی)',sig:sigTrend,slM:1.5,tpM:3,maxBars:48,desc:'حد ضرر ۱.۵×ATR، هدف ۳×ATR'},
+  donchian:{name:'شکست کانال + دنباله‌دار',sig:sigDon,slM:3,trail:3,maxBars:200,desc:'ورود با شکست سقف/کف ۴۰ کندل، حد ضرر دنباله‌دار ۳×ATR'},
+  meanrev:{name:'بازگشت به میانگین',sig:sigMean,slM:2,mid:true,maxBars:24,desc:'ورود بیرون باند بولینگر و RSI حدی، هدف میانگین ۲۰، حد ضرر ۲×ATR'},
+  regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'}
+};
+
+function backtest(X,S,nClosed,st){
   const T=[];let i=210;
   while(i<nClosed-2){
-    const d=sigAt(X,i,S);
+    const d=st.sig(X,i,S);
     if(!d){i++;continue;}
     const ep=X[i+1].open*(1+d*CFG.slip);
-    const sd=CFG.slMult*S.atr[i];
-    const sl=ep-d*sd,tp=ep+d*CFG.tpMult*S.atr[i];
-    let exit=null,j=i+1;
-    for(;j<nClosed&&j<=i+CFG.maxBars;j++){
+    const sd=st.slM*S.atr[i];
+    let sl=ep-d*sd,tp=null;
+    if(st.tpM)tp=ep+d*st.tpM*S.atr[i];
+    if(st.mid){tp=S.sma20[i];if(d*(tp-ep)<=0){i++;continue;}}
+    let ext=ep,exit=null,j=i+1;
+    for(;j<nClosed&&j<=i+st.maxBars;j++){
       const b=X[j];
-      const hitS=d>0?b.low<=sl:b.high>=sl;
-      const hitT=d>0?b.high>=tp:b.low<=tp;
-      if(hitS){exit=sl;break;}
-      if(hitT){exit=tp;break;}
-      if(j===i+CFG.maxBars){exit=b.close;break;}
+      if(d>0?b.low<=sl:b.high>=sl){exit=sl;break;}
+      if(tp!==null&&(d>0?b.high>=tp:b.low<=tp)){exit=tp;break;}
+      if(st.trail){
+        ext=d>0?Math.max(ext,b.high):Math.min(ext,b.low);
+        const ns=ext-d*st.trail*S.atr[i];
+        sl=d>0?Math.max(sl,ns):Math.min(sl,ns);
+      }
+      if(j===i+st.maxBars){exit=b.close;break;}
     }
     if(exit===null)break;
     const xp=exit*(1-d*CFG.slip);
@@ -202,12 +251,13 @@ const f2=x=>x.toFixed(2);
 function fmt(name,s,showDD=true){
   return `${name}: معامله ${s.n} | برد ${s.wr.toFixed(0)}% | PF ${f2(s.pf)} | امید ریاضی ${f2(s.exp)}R`+(showDD?` | افت ${f2(s.dd)}R`:'')+` | جمع ${f2(s.tot)}R`;
 }
-function gateReason(all,oos,minOOS){
+function gateReason(all,oos,minOOS,oosPF){
+  oosPF=oosPF||1;
   if(all.n<CFG.minTrades)return `تعداد معاملات کم است (${all.n} از ${CFG.minTrades})`;
   if(all.pf<CFG.minPF)return `PF برابر ${f2(all.pf)} و کمتر از ${CFG.minPF} است`;
   if(all.exp<=0)return 'امید ریاضی مثبت نیست';
-  if(oos.n<minOOS)return 'معاملات خارج‌نمونه کم است';
-  if(oos.pf<1)return `در آزمون خارج‌نمونه رد شد (PF ${f2(oos.pf)})`;
+  if(oos.n<minOOS)return `معاملات خارج‌نمونه کم است (${oos.n} از ${minOOS})`;
+  if(oos.pf<oosPF)return `در آزمون خارج‌نمونه رد شد (PF ${f2(oos.pf)})`;
   return '';
 }
 
@@ -216,7 +266,7 @@ function setStats(t,color){
   $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';fitSoon();
 }
 function analyze(){
-  const n=D.length;
+  const n=D.length,st=STRATS[strat];
   if(n<260){setStats('تعداد کندل برای تحلیل کافی نیست ('+n+')','#f0b429');return;}
   const nClosed=n-1;
   const S=mkS(D,H,tf);
@@ -225,30 +275,33 @@ function analyze(){
   e21S.setData(line(S.e21));e50S.setData(line(S.e50));e200S.setData(line(S.e200));
   rsiS.setData(D.map((x,i)=>isNaN(S.rsi[i])?{time:x.time}:{time:x.time,value:S.rsi[i]}));
 
-  const T=backtest(D,S,nClosed);
+  const T=backtest(D,S,nClosed,st);
   const split=Math.floor(nClosed*0.7);
   const all=stats(T),IS=stats(T.filter(t=>t.i<split)),OOS=stats(T.filter(t=>t.i>=split));
-  const reason=gateReason(all,OOS,5);
+  const reason=gateReason(all,OOS,5,1);
   const pass=reason==='';
 
   if(pass){
     candles.setMarkers(T.map(t=>({time:D[t.i].time,position:t.d>0?'belowBar':'aboveBar',color:t.d>0?'#26a69a':'#ef5350',shape:t.d>0?'arrowUp':'arrowDown',text:t.d>0?'L':'S'})));
   }else candles.setMarkers([]);
 
-  let txt=`${sym} ${tf} | فیلتر روند تایم بالاتر: ${S.htfOn?'روشن ('+HTFMAP[tf]+')':'خاموش (داده نیست)'}\n`;
-  txt+=`کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ در هر طرف | حد ضرر ${CFG.slMult}×ATR | هدف ${CFG.tpMult}×ATR\n`;
+  let txt=`${sym} ${tf} | استراتژی: ${st.name}\n${st.desc}\n`;
+  txt+=`فیلتر روند تایم بالاتر: ${S.htfOn?'در دسترس ('+HTFMAP[tf]+')':'داده نیست'} | کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ هر طرف\n`;
   txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
     txt+='دروازه‌ی کیفیت: ✅ قبول. سیگنال‌ها روی چارت نمایش داده می‌شوند (L خرید، S فروش).';
-    const last=nClosed-1,d=sigAt(D,last,S);
+    const last=nClosed-1,d=st.sig(D,last,S);
     if(d){
-      const sd=CFG.slMult*S.atr[last],c=D[last].close;
-      txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} روی کندل بسته‌شده | قیمت مرجع ${c.toFixed(2)} | حد ضرر ${(c-d*sd).toFixed(2)} | هدف ${(c+d*CFG.tpMult*S.atr[last]).toFixed(2)}`;
+      const c=D[last].close,sd=st.slM*S.atr[last];
+      txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
+      if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
+      else if(st.mid)txt+=` | هدف ${S.sma20[last].toFixed(2)}`;
+      else txt+=' | خروج با حد ضرر دنباله‌دار';
     }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
     color='#26a69a';
   }else{
-    txt+=`دروازه‌ی کیفیت: ❌ بدون مزیت آماری. سیگنال‌ها پنهان هستند.\nدلیل: ${reason}.\nاسکن چندنمادی را امتحان کنید.`;
+    txt+=`دروازه‌ی کیفیت: ❌ بدون مزیت آماری. سیگنال‌ها پنهان هستند.\nدلیل: ${reason}.`;
     color='#ef9a9a';
   }
   setStats(txt,color);
@@ -266,8 +319,8 @@ async function runScan(){
   if(!src){$('scan').textContent='ابتدا صبر کنید تا چارت بارگیری شود.';return;}
   scanning=true;cancelScan=false;
   $('scanBtn').textContent='توقف اسکن';
-  const lines=[],pool={},tfList=Object.keys(SCAN_TFS);
-  tfList.forEach(t=>pool[t]={all:[],OOS:[]});
+  const lines=[],tfList=Object.keys(SCAN_TFS),keys=Object.keys(STRATS),pool={};
+  tfList.forEach(t=>{pool[t]={};keys.forEach(k=>pool[t][k]={all:[],OOS:[]});});
   const total=SCAN_SYMS.length*tfList.length;let step=0;
   const show=extra=>{$('scan').textContent=(extra?extra+'\n\n':'')+lines.join('\n');fitSoon();};
   for(const t of tfList){
@@ -282,30 +335,35 @@ async function runScan(){
         let Hx=[];
         try{Hx=await history(src,s,ht,need);}catch(e){}
         if(X.length<400){lines.push(`${s} ${t}: داده کافی نیست`);continue;}
-        const S=mkS(X,Hx,t),nC=X.length-1,T=backtest(X,S,nC),sp=Math.floor(nC*0.7);
-        const a=stats(T);
-        pool[t].all.push(...T);
-        pool[t].OOS.push(...T.filter(x=>x.i>=sp));
-        lines.push(`${s} ${t}: ${X.length} کندل | معامله ${a.n} | PF ${f2(a.pf)} | امید ${f2(a.exp)}R`);
+        const S=mkS(X,Hx,t),nC=X.length-1,sp=Math.floor(nC*0.7);
+        keys.forEach(k=>{
+          const T=backtest(X,S,nC,STRATS[k]);
+          pool[t][k].all.push(...T);
+          pool[t][k].OOS.push(...T.filter(x=>x.i>=sp));
+        });
+        lines.push(`${s} ${t}: ${X.length} کندل بررسی شد`);
       }catch(e){lines.push(`${s} ${t}: خطا در دریافت داده`);}
     }
   }
   lines.push('');
-  lines.push('——— نتیجه‌ی جمع‌شده برای هر تایم‌فریم ———');
-  let anyPass=false;
+  lines.push('——— نتیجه‌ی جمع‌شده‌ی همه‌ی نمادها ———');
+  const passed=[];
   tfList.forEach(t=>{
-    const A=stats(pool[t].all),O=stats(pool[t].OOS);
-    const r=A.n?gateReason(A,O,10):'داده‌ای نیست';
-    lines.push(`⏱ ${t}: `+fmt('همه',A,false));
-    lines.push(`   `+fmt('خارج‌نمونه',O,false));
-    if(r==='')anyPass=true;
-    lines.push(`   نتیجه: ${r===''?'✅ قبول':'❌ رد — '+r}`);
+    keys.forEach(k=>{
+      const A=stats(pool[t][k].all),O=stats(pool[t][k].OOS);
+      const r=A.n?gateReason(A,O,15,1.1):'داده‌ای نیست';
+      lines.push(`⏱ ${t} | ${STRATS[k].name}`);
+      lines.push('   '+fmt('همه',A,false));
+      lines.push('   '+fmt('خارج‌نمونه',O,false));
+      lines.push(`   نتیجه: ${r===''?'✅ قبول':'❌ رد — '+r}`);
+      if(r==='')passed.push(`${t} | ${STRATS[k].name}`);
+    });
   });
   lines.push('');
-  lines.push(cancelScan?'اسکن متوقف شد.':(anyPass
-    ?'حداقل یک تایم‌فریم قبول شد. همان تایم‌فریم را روی چارت انتخاب کنید و آمار هر نماد را ببینید.'
-    :'هیچ تایم‌فریمی مزیت آماری پایدار نشان نداد. نباید به این قوانین برای معامله اعتماد کرد.'));
-  lines.push('توجه: چون چندین ترکیب آزمایش شده، فقط نتیجه‌ی جمع‌شده معتبر است، نه بهترین نماد تنها. نتیجه‌ی گذشته آینده را تضمین نمی‌کند.');
+  if(cancelScan)lines.push('اسکن متوقف شد و نتیجه ناقص است.');
+  else if(passed.length)lines.push('قبول‌شده‌ها: '+passed.join(' ، ')+'\nچون ۱۲ ترکیب تست شده، احتمال قبولی تصادفی وجود دارد. قبل از هر کاری باید روی داده‌ی جدید و بدون تغییر قوانین دوباره بررسی شود.');
+  else lines.push('هیچ استراتژی در هیچ تایم‌فریمی مزیت پایدار نشان نداد.');
+  lines.push('نتیجه‌ی گذشته آینده را تضمین نمی‌کند.');
   show('');
   scanning=false;cancelScan=false;
   $('scanBtn').textContent='شروع دوباره‌ی اسکن';
@@ -445,6 +503,7 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
     tfBox.appendChild(b);
   });
   $('sym').onchange=e=>{sym=e.target.value;load();};
+  $('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
   fitSoon();
   load();
 })();
