@@ -485,3 +485,113 @@ function startPolling(mySrc,myGen){
     if(Date.now()-lastWs<5000)return;
     try{
       const x=await mySrc.get(sym,tf,3);
+      if(myGen!==gen)return;
+      x.sort((a,b)=>a.time-b.time).forEach(push);
+      lastErr='';
+      stamp(x[x.length-1].close,mySrc.name+' (هر ۲ ثانیه)');
+    }catch(e){lastErr='دریافت قیمت ناموفق';render();}
+  },2000);
+}
+function startWS(myGen,idx){
+  const s=sym.toLowerCase();
+  const urls=[
+    `wss://stream.binance.com:9443/ws/${s}@kline_${tf}`,
+    `wss://stream.binance.com:443/ws/${s}@kline_${tf}`,
+    `wss://data-stream.binance.vision/ws/${s}@kline_${tf}`
+  ];
+  if(idx>=urls.length||myGen!==gen)return;
+  let sock;
+  try{sock=new WebSocket(urls[idx]);}catch(e){startWS(myGen,idx+1);return;}
+  ws=sock;let opened=false;
+  const next=()=>{if(myGen!==gen||ws!==sock)return;ws=null;if(!opened)startWS(myGen,idx+1);};
+  setTimeout(()=>{if(!opened&&ws===sock){try{sock.close();}catch(e){}next();}},4000);
+  sock.onopen=()=>{opened=true;};
+  sock.onmessage=e=>{
+    if(myGen!==gen)return;
+    const k=JSON.parse(e.data).k;
+    const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
+    lastWs=Date.now();push(c);stamp(c.close,'Binance (زنده)');
+  };
+  sock.onerror=next;sock.onclose=next;
+}
+
+async function load(){
+  stopLive();
+  const myGen=++gen;
+  mode='در حال بارگیری تاریخچه';lastErr='';lastBarTime=0;firstView=true;render();
+  setStats('در حال دریافت تاریخچه و اجرای بک‌تست...','#f0b429');
+  let d=null;
+  for(const s of SOURCES){
+    try{
+      const x=await history(s,sym,tf,CFG.history);
+      if(x&&x.length){d=x;src=s;break;}
+    }catch(e){lastErr=s.name+' ناموفق';}
+  }
+  if(myGen!==gen)return;
+  if(!d){mode='بدون داده';lastErr='هیچ منبعی جواب نداد. فیلترشکن را روشن/خاموش کنید';render();setStats('داده‌ای دریافت نشد.','#ef9a9a');return;}
+  D=d;H=[];
+  try{
+    const ht=HTFMAP[tf];
+    const need=Math.min(5000,Math.ceil(D.length*TFSEC[tf]/TFSEC[ht])+60);
+    H=await history(src,sym,ht,need);
+  }catch(e){H=[];}
+  if(myGen!==gen)return;
+  lastBarTime=D[D.length-1].time;
+  candles.setData(D.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+  vol.setData(D.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
+  analyze();
+  stamp(D[D.length-1].close,src.name+' (بارگیری شد)');
+  startPolling(src,myGen);
+  if(src.name==='Binance')startWS(myGen,0);
+}
+
+/* ---------- init ---------- */
+(async()=>{
+  render();
+  if(!(await loadLib())){mode='خطا';lastErr='کتابخانه‌ی چارت باز نشد';render();return;}
+  const base={
+    autoSize:true,
+    layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
+    grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
+    rightPriceScale:{borderColor:'#2a3140',minimumWidth:64}
+  };
+  chart=LightweightCharts.createChart($('chart'),{...base,
+    timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5}});
+  chart2=LightweightCharts.createChart($('rsi'),{...base,
+    timeScale:{visible:false,rightOffset:5}});
+  candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+  vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:''});
+  vol.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0}});
+  e21S=chart.addLineSeries({color:'#00bcd4',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  e50S=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  e200S=chart.addLineSeries({color:'#ff5252',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
+  dhS=chart.addLineSeries({color:'#26a69a',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  dlS=chart.addLineSeries({color:'#ef5350',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbU=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbM=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbL=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  rsiS=chart2.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
+  [30,70].forEach(p=>rsiS.createPriceLine({price:p,color:'#6b7280',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
+
+  chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+    if(!r||syncing)return;syncing=true;chart2.timeScale().setVisibleLogicalRange(r);syncing=false;
+  });
+  chart2.timeScale().subscribeVisibleLogicalRangeChange(r=>{
+    if(!r||syncing)return;syncing=true;chart.timeScale().setVisibleLogicalRange(r);syncing=false;
+  });
+
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!scanning)load();});
+  if($('scanBtn'))$('scanBtn').onclick=runScan;
+  if($('valBtn'))$('valBtn').onclick=runValidate;
+
+  const tfBox=$('tfs');
+  TFS.forEach(t=>{
+    const b=document.createElement('button');
+    b.textContent=t;if(t===tf)b.className='on';
+    b.onclick=()=>{tf=t;[...tfBox.children].forEach(x=>x.className='');b.className='on';load();};
+    tfBox.appendChild(b);
+  });
+  $('sym').onchange=e=>{sym=e.target.value;load();};
+  if($('strat'))$('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
+  load();
+})();
