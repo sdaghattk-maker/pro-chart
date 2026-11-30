@@ -12,6 +12,7 @@
   button.on{background:#26a69a;color:#000}
   #chart{width:100%;height:calc(100% - 90px)}
   #foot{font-size:11px;padding:4px 8px;color:#6b7280}
+  #status{font-size:13px}
 </style>
 </head>
 <body>
@@ -21,14 +22,14 @@
     <option>BNBUSDT</option><option>XRPUSDT</option>
   </select>
   <span id="tfs"></span>
-  <span id="price"></span>
+  <span id="status"></span>
 </div>
 <div id="chart"></div>
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
 
 <script>
 const TFS=['1m','5m','15m','1h','4h','1d'];
-let sym='BTCUSDT', tf='5m', ws=null;
+let sym='BTCUSDT', tf='5m', src=null, timer=null;
 
 const chart=LightweightCharts.createChart(document.getElementById('chart'),{
   autoSize:true,
@@ -53,39 +54,37 @@ function ema(arr,p){
   return out;
 }
 const volColor=(o,c)=>c>=o?'#26a69a66':'#ef535066';
+const msg=t=>document.getElementById('status').textContent=t;
 
-async function load(){
-  if(ws){ws.close();ws=null;}
-  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=${tf}&limit=1000`);
+async function bin(base,s,t,n){
+  const r=await fetch(`${base}/api/v3/klines?symbol=${s}&interval=${t}&limit=${n}`);
   const rows=await r.json();
-  const d=rows.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]}));
-  candles.setData(d.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-  vol.setData(d.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
-  const closes=d.map(x=>x.close);
-  const line=(a)=>a.map((v,i)=>v===null?null:{time:d[i].time,value:v}).filter(Boolean);
-  e21.setData(line(ema(closes,21)));
-  e200.setData(line(ema(closes,200)));
-  chart.timeScale().fitContent();
-
-  ws=new WebSocket(`wss://stream.binance.com:9443/ws/${sym.toLowerCase()}@kline_${tf}`);
-  ws.onmessage=e=>{
-    const k=JSON.parse(e.data).k;
-    const t=Math.floor(k.t/1000),o=+k.o,c=+k.c;
-    candles.update({time:t,open:o,high:+k.h,low:+k.l,close:c});
-    vol.update({time:t,value:+k.v,color:volColor(o,c)});
-    document.getElementById('price').textContent=c;
-  };
+  if(!Array.isArray(rows))throw new Error('bad');
+  return rows.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]}));
 }
 
-const tfBox=document.getElementById('tfs');
-TFS.forEach(t=>{
-  const b=document.createElement('button');
-  b.textContent=t; if(t===tf)b.className='on';
-  b.onclick=()=>{tf=t;[...tfBox.children].forEach(x=>x.className='');b.className='on';load();};
-  tfBox.appendChild(b);
-});
-document.getElementById('sym').onchange=e=>{sym=e.target.value;load();};
-load();
-</script>
-</body>
-</html>
+const SOURCES=[
+  {name:'Binance-Data',get:(s,t,n)=>bin('https://data-api.binance.vision',s,t,n)},
+  {name:'Binance',get:(s,t,n)=>bin('https://api.binance.com',s,t,n)},
+  {name:'Bybit',get:async(s,t,n)=>{
+    const m={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
+    const r=await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${s}&interval=${m[t]}&limit=${n}`);
+    const j=await r.json();
+    if(!j.result||!j.result.list)throw new Error('bad');
+    return j.result.list.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
+  }},
+  {name:'OKX',get:async(s,t,n)=>{
+    const m={'1m':'1m','5m':'5m','15m':'15m','1h':'1H','4h':'4H','1d':'1D'};
+    const inst=s.replace('USDT','-USDT');
+    const r=await fetch(`https://www.okx.com/api/v5/market/candles?instId=${inst}&bar=${m[t]}&limit=${Math.min(n,300)}`);
+    const j=await r.json();
+    if(!j.data)throw new Error('bad');
+    return j.data.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
+  }}
+];
+
+async function load(){
+  if(timer){clearInterval(timer);timer=null;}
+  msg('در حال بارگذاری...');
+  let d=null;
+  for(const s of SOURCES){
