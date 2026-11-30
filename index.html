@@ -62,7 +62,7 @@ async function loadLib(){
 }
 
 const TFS=['1m','5m','15m','1h','4h','1d'];
-let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,lastWs=0;
+let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0;
 let chart,candles,vol,e21,e200;
 
 function fit(){
@@ -118,6 +118,8 @@ const SOURCES=[
 ];
 
 function push(c){
+  if(c.time<lastBarTime)return;
+  lastBarTime=c.time;
   candles.update({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close});
   vol.update({time:c.time,value:c.volume,color:volColor(c.open,c.close)});
 }
@@ -133,103 +135,6 @@ function startPolling(mySrc,myGen){
     try{
       const x=await mySrc.get(sym,tf,3);
       if(myGen!==gen)return;
-      x.forEach(push);
+      x.sort((a,b)=>a.time-b.time).forEach(push);
       lastErr='';
       stamp(x[x.length-1].close,mySrc.name+' poll 2s');
-    }catch(e){lastErr='poll '+(e&&e.message?e.message:'fail');render();}
-  },2000);
-}
-
-function startWS(myGen,idx){
-  const s=sym.toLowerCase();
-  const urls=[
-    `wss://stream.binance.com:9443/ws/${s}@kline_${tf}`,
-    `wss://stream.binance.com:443/ws/${s}@kline_${tf}`,
-    `wss://data-stream.binance.vision/ws/${s}@kline_${tf}`
-  ];
-  if(idx>=urls.length||myGen!==gen)return;
-  let sock;
-  try{sock=new WebSocket(urls[idx]);}catch(e){startWS(myGen,idx+1);return;}
-  ws=sock;
-  let opened=false;
-  const next=()=>{
-    if(myGen!==gen||ws!==sock)return;
-    ws=null;
-    if(!opened)startWS(myGen,idx+1);
-  };
-  setTimeout(()=>{if(!opened&&ws===sock){try{sock.close();}catch(e){}next();}},4000);
-  sock.onopen=()=>{opened=true;};
-  sock.onmessage=e=>{
-    if(myGen!==gen)return;
-    const k=JSON.parse(e.data).k;
-    const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
-    lastWs=Date.now();
-    push(c);
-    stamp(c.close,'Binance ws live');
-  };
-  sock.onerror=next;
-  sock.onclose=next;
-}
-
-async function load(){
-  stopLive();
-  const myGen=++gen;
-  mode='Loading';lastErr='';render();
-  let d=null;
-  for(const s of SOURCES){
-    try{
-      const x=await s.get(sym,tf,1000);
-      if(x&&x.length){d=x;src=s;break;}
-    }catch(e){lastErr=s.name+' '+(e&&e.message?e.message:'fail');}
-  }
-  if(myGen!==gen)return;
-  if(!d){mode='No data';lastErr='No source responded. Try VPN on/off';render();return;}
-  count=d.length;
-  candles.setData(d.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-  vol.setData(d.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
-  const closes=d.map(x=>x.close);
-  const line=a=>a.map((v,i)=>v===null?null:{time:d[i].time,value:v}).filter(Boolean);
-  e21.setData(line(ema(closes,21)));
-  e200.setData(line(ema(closes,200)));
-  fitSoon();
-  stamp(d[d.length-1].close,src.name+' loaded');
-  startPolling(src,myGen);
-  if(src.name==='Binance')startWS(myGen,0);
-}
-
-(async()=>{
-  if(!(await loadLib())){mode='Error';lastErr='Chart library failed to load';render();return;}
-  chart=LightweightCharts.createChart($('chart'),{
-    width:document.documentElement.clientWidth||360,
-    height:400,
-    layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
-    grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
-    timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5},
-    rightPriceScale:{borderColor:'#2a3140'}
-  });
-  candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
-  vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:''});
-  vol.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0}});
-  e21=chart.addLineSeries({color:'#00bcd4',lineWidth:1,priceLineVisible:false});
-  e200=chart.addLineSeries({color:'#ff5252',lineWidth:2,priceLineVisible:false});
-
-  window.addEventListener('resize',fitSoon);
-  window.addEventListener('orientationchange',fitSoon);
-  window.addEventListener('pageshow',fitSoon);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();load();}});
-  if(window.visualViewport)window.visualViewport.addEventListener('resize',fitSoon);
-
-  const tfBox=$('tfs');
-  TFS.forEach(t=>{
-    const b=document.createElement('button');
-    b.textContent=t;if(t===tf)b.className='on';
-    b.onclick=()=>{tf=t;[...tfBox.children].forEach(x=>x.className='');b.className='on';load();};
-    tfBox.appendChild(b);
-  });
-  $('sym').onchange=e=>{sym=e.target.value;load();};
-  fitSoon();
-  load();
-})();
-</script>
-</body>
-</html>
