@@ -1,3 +1,4 @@
+const VER='v13';
 const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
@@ -8,7 +9,7 @@ const $=id=>document.getElementById(id);
 
 let mode='-',lastPrice='-',lastTime='-',lastErr='';
 function render(){
-  $('status').textContent=`${mode} | ${D.length} کندل | ${lastPrice} | ${lastTime}`+(lastErr?` | خطا: ${lastErr}`:'');
+  $('status').textContent=`${VER} | ${mode} | ${D.length} کندل | ${lastPrice} | ${lastTime}`+(lastErr?` | خطا: ${lastErr}`:'');
 }
 function stamp(p,m){lastPrice=p;mode=m;lastTime=new Date().toLocaleTimeString('en-GB');render();}
 window.addEventListener('error',e=>{
@@ -532,6 +533,7 @@ function fit(){
 function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit,800);}
 
 (async()=>{
+  render();
   if(!(await loadLib())){mode='خطا';lastErr='کتابخانه‌ی چارت باز نشد';render();return;}
   const base={
     layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
@@ -566,10 +568,10 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
   window.addEventListener('resize',fitSoon);
   window.addEventListener('orientationchange',fitSoon);
   window.addEventListener('pageshow',fitSoon);
-  ['d1','d2','d3'].forEach(id=>$(id).addEventListener('toggle',fitSoon));
+  ['d1','d2','d3'].forEach(id=>{if($(id))$(id).addEventListener('toggle',fitSoon);});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();if(!scanning)load();}});
-  $('scanBtn').onclick=runScan;
-  $('valBtn').onclick=runValidate;
+  if($('scanBtn'))$('scanBtn').onclick=runScan;
+  if($('valBtn'))$('valBtn').onclick=runValidate;
 
   const tfBox=$('tfs');
   TFS.forEach(t=>{
@@ -579,7 +581,7 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
     tfBox.appendChild(b);
   });
   $('sym').onchange=e=>{sym=e.target.value;load();};
-  $('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
+  if($('strat'))$('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
   fitSoon();
   load();
 })();
