@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fa" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
@@ -12,7 +12,10 @@
   #chart{width:100%;height:320px}
   #rsi{width:100%;height:110px}
   #status{font-size:12px;color:#f0b429;direction:ltr;width:100%}
-  #stats{font-size:12px;padding:6px 8px;white-space:pre-wrap;direction:ltr;line-height:1.5}
+  details{border-top:1px solid #1b2029}
+  summary{padding:9px 8px;font-size:13px;cursor:pointer;color:#9aa4b2;direction:rtl;text-align:right}
+  #stats,#scan,#help{font-size:12px;padding:4px 10px 10px;white-space:pre-wrap;direction:rtl;text-align:right;line-height:1.8}
+  #scanBox{padding:4px 10px;direction:rtl;text-align:right}
   #foot{font-size:11px;padding:4px 8px;color:#6b7280}
 </style>
 </head>
@@ -27,8 +30,31 @@
 </div>
 <div id="chart"></div>
 <div id="rsi"></div>
-<div id="stats">Loading...</div>
+
+<details open id="d1">
+  <summary>📊 آمار و بک‌تست (برای جمع شدن لمس کنید)</summary>
+  <div id="stats">در حال بارگیری...</div>
+</details>
+
+<details id="d2">
+  <summary>🔎 اسکن چندنمادی (چند دقیقه طول می‌کشد)</summary>
+  <div id="scanBox"><button id="scanBtn">شروع اسکن (۵ نماد × ۳ تایم‌فریم)</button></div>
+  <div id="scan"></div>
+</details>
+
+<details id="d3">
+  <summary>📖 راهنما</summary>
+  <div id="help">PF (ضریب سود): مجموع سودها تقسیم بر مجموع زیان‌ها. بالای ۱ یعنی سودده، بالای ۱.۲ مطلوب است.
+R: ریسک یک معامله، یعنی فاصله‌ی حد ضرر. «۲R» یعنی دو برابر ریسک سود.
+امید ریاضی: میانگین سود هر معامله بر حسب R. باید مثبت باشد.
+افت سرمایه (DD): بیشترین ریزش از قله‌ی منحنی سود، بر حسب R.
+درون‌نمونه (۷۰٪): بخش قدیمی‌تر داده. خارج‌نمونه (۳۰٪): بخش جدیدتر که برای تست صادقانه‌تر کنار گذاشته شده.
+دروازه‌ی کیفیت: سیگنال فقط وقتی روی چارت نمایش داده می‌شود که تعداد معاملات کافی باشد، PF و امید ریاضی خوب باشند و در بخش خارج‌نمونه هم رد نشوند.
+L = سیگنال خرید، S = سیگنال فروش (روی کندل بسته‌شده).
+هشدار: نتیجه‌ی گذشته آینده را تضمین نمی‌کند. این ابزار توصیه‌ی مالی نیست.</div>
+</details>
+
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
