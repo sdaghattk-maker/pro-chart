@@ -1,4 +1,4 @@
-const VER='v14';
+const VER='v15';
 const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
@@ -38,7 +38,7 @@ async function loadLib(){
 
 let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true;
 let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,syncing=false;
-let dhS,dlS,bbU,bbM,bbL;
+let dhS,dlS,bbU,bbM,bbL,plines=[];
 
 /* ---------- data ---------- */
 async function getJson(url){
@@ -167,6 +167,23 @@ function mkS(X,Hx,tfx){
       if(sv>0){const m=sp/sv;S.vw[i]=m;S.vsd[i]=Math.sqrt(Math.max(0,sq/sv-m*m));}
     }
   }
+  S.lh=new Array(n).fill(-1);S.ll=new Array(n).fill(-1);
+  {
+    let ch=-1,cl=-1;const N=5;
+    for(let i=0;i<n;i++){
+      const j=i-N;
+      if(j>=N){
+        let isH=true,isL=true;
+        for(let k=j-N;k<=j+N;k++){
+          if(X[k].high>X[j].high)isH=false;
+          if(X[k].low<X[j].low)isL=false;
+        }
+        if(isH)ch=j;
+        if(isL)cl=j;
+      }
+      S.lh[i]=ch;S.ll[i]=cl;
+    }
+  }
   S.hb=new Array(n).fill(true);S.hs=new Array(n).fill(true);
   S.htfOn=Hx.length>60;
   if(S.htfOn){
@@ -223,15 +240,68 @@ function sigVwap(X,i,S){
   if(c>m+2*s)return -1;
   return 0;
 }
+
+/* ICT SD projections (mechanical approximation) */
+function legAt(X,i,S){
+  const a=S.lh[i],b=S.ll[i];
+  if(a<0||b<0||a===b||isNaN(S.atr[i]))return null;
+  const SH=X[a].high,SL=X[b].low,Rg=SH-SL;
+  if(Rg<2*S.atr[i]||Rg>10*S.atr[i]||i-Math.max(a,b)>100)return null;
+  return {up:b<a,SH,SL,Rg,from:Math.max(a,b)};
+}
+function legLevel(g,k){return g.up?g.SH+k*g.Rg:g.SL-k*g.Rg;}
+function ictSD(X,i,S){
+  if(i<210)return null;
+  const g=legAt(X,i,S);
+  if(!g)return null;
+  const d=g.up?-1:1;
+  const E=legLevel(g,2.5),sl=legLevel(g,3),tp=legLevel(g,1);
+  const b=X[i];
+  if(!(d>0?b.low<=E:b.high>=E))return null;
+  for(let k=g.from+1;k<i;k++){
+    if(d>0?X[k].low<=E:X[k].high>=E)return null;
+  }
+  const entry=d>0?Math.min(E,b.open):Math.max(E,b.open);
+  if(d*(entry-sl)<=0)return null;
+  return {d,entry,sl,tp};
+}
+function sigICT(X,i,S){const r=ictSD(X,i,S);return r?r.d:0;}
+
 const STRATS={
   trend:{name:'پولبک روند (قبلی)',sig:sigTrend,slM:1.5,tpM:3,maxBars:48,desc:'حد ضرر ۱.۵×ATR، هدف ۳×ATR'},
   donchian:{name:'شکست کانال + دنباله‌دار',sig:sigDon,slM:3,trail:3,maxBars:200,desc:'ورود با شکست سقف/کف ۴۰ کندل، حد ضرر دنباله‌دار ۳×ATR'},
   meanrev:{name:'بازگشت به میانگین',sig:sigMean,slM:2,mid:true,maxBars:24,desc:'ورود بیرون باند بولینگر و RSI حدی، هدف میانگین ۲۰، حد ضرر ۲×ATR'},
   regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'},
-  vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'}
+  vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'},
+  icsd:{name:'فیبوناچی SD (سطح ۲.۵-)',sig:sigICT,limit:true,slM:1,maxBars:48,desc:'ورود لیمیت خلاف جهت پای آخر در ۲.۵ برابر طول پا بیرون از انتهایش، حد ضرر سطح ۳، هدف سطح ۱، فقط اولین برخورد'}
 };
 
+function backtestLimit(X,S,nClosed,st){
+  const T=[];let i=210;
+  while(i<nClosed-1){
+    const r=ictSD(X,i,S);
+    if(!r){i++;continue;}
+    const d=r.d,ep=r.entry*(1+d*CFG.slip),risk=Math.abs(r.entry-r.sl);
+    let exit=null,j=i;
+    if(d>0?X[i].low<=r.sl:X[i].high>=r.sl)exit=r.sl;
+    else{
+      for(j=i+1;j<nClosed&&j<=i+st.maxBars;j++){
+        const b=X[j];
+        if(d>0?b.low<=r.sl:b.high>=r.sl){exit=r.sl;break;}
+        if(d>0?b.high>=r.tp:b.low<=r.tp){exit=r.tp;break;}
+        if(j===i+st.maxBars){exit=b.close;break;}
+      }
+    }
+    if(exit===null)break;
+    const xp=exit*(1-d*CFG.slip);
+    const R=(d*(xp-ep)/ep-2*CFG.fee)/(risk/ep);
+    T.push({i,j,d,R});
+    i=j+1;
+  }
+  return T;
+}
 function backtest(X,S,nClosed,st){
+  if(st.limit)return backtestLimit(X,S,nClosed,st);
   const T=[];let i=210;
   while(i<nClosed-2){
     const d=st.sig(X,i,S);
@@ -286,7 +356,6 @@ function gateReason(all,oos,minOOS,oosPF){
 }
 
 /* ---------- analysis (main chart) ---------- */
-function fitSoon(){}
 function setStats(t,color){
   $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';
 }
@@ -302,6 +371,16 @@ function applyOverlays(S){
   bbU.setData(isM?line(bb(2)):isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):[]);
   bbM.setData(isM?line(S.sma20):isV?line(S.vw):[]);
   bbL.setData(isM?line(bb(-2)):isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):[]);
+  plines.forEach(l=>{try{candles.removePriceLine(l);}catch(e){}});
+  plines=[];
+  if(strat==='icsd'){
+    const g=legAt(D,D.length-2,S);
+    if(g){
+      [1,2,2.5,3].forEach(k=>{
+        plines.push(candles.createPriceLine({price:legLevel(g,k),color:k===2.5?'#f0b429':'#6b7280',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'SD-'+k}));
+      });
+    }
+  }
 }
 function analyze(){
   const n=D.length,st=STRATS[strat];
@@ -329,17 +408,28 @@ function analyze(){
   let color;
   if(pass){
     txt+='دروازه‌ی کیفیت: ✅ قبول. سیگنال‌ها روی چارت نمایش داده می‌شوند (L خرید، S فروش).';
-    const last=nClosed-1,d=st.sig(D,last,S);
-    if(d){
-      const c=D[last].close,sd=st.slM*S.atr[last];
-      txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
-      if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
-      else if(st.mid)txt+=` | هدف ${S[st.midKey||'sma20'][last].toFixed(2)}`;
-      else txt+=' | خروج با حد ضرر دنباله‌دار';
-    }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
+    const last=nClosed-1;
+    if(st.limit){
+      const g=legAt(D,last,S);
+      if(g)txt+=`\nپای فعلی (${g.up?'صعودی، سناریوی فروش':'نزولی، سناریوی خرید'}): ورود ${legLevel(g,2.5).toFixed(2)} | حد ضرر ${legLevel(g,3).toFixed(2)} | هدف ${legLevel(g,1).toFixed(2)}`;
+      else txt+='\nپای معتبری برای ترسیم وجود ندارد.';
+    }else{
+      const d=st.sig(D,last,S);
+      if(d){
+        const c=D[last].close,sd=st.slM*S.atr[last];
+        txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
+        if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
+        else if(st.mid)txt+=` | هدف ${S[st.midKey||'sma20'][last].toFixed(2)}`;
+        else txt+=' | خروج با حد ضرر دنباله‌دار';
+      }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
+    }
     color='#26a69a';
   }else{
     txt+=`دروازه‌ی کیفیت: ❌ بدون مزیت آماری. سیگنال‌ها پنهان هستند.\nدلیل: ${reason}.`;
+    if(st.limit){
+      const g=legAt(D,nClosed-1,S);
+      if(g)txt+=`\n(برای اطلاع) پای فعلی ${g.up?'صعودی':'نزولی'}: سطح ۲.۵ در ${legLevel(g,2.5).toFixed(2)}`;
+    }
     color='#ef9a9a';
   }
   setStats(txt,color);
