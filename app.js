@@ -1,4 +1,4 @@
-const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40};
+const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
 const HTFMAP={'1m':'15m','5m':'1h','15m':'4h','1h':'4h','4h':'1d','1d':'1d'};
@@ -37,6 +37,7 @@ async function loadLib(){
 
 let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true;
 let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,syncing=false;
+let dhS,dlS,bbU,bbM,bbL;
 
 /* ---------- data ---------- */
 async function getJson(url){
@@ -189,7 +190,7 @@ function sigDon(X,i,S){
 function sigRegime(X,i,S){
   const d=sigDon(X,i,S);
   if(!d)return 0;
-  if(isNaN(S.adx[i])||S.adx[i]<25||S.atr[i]<=S.atrMa[i])return 0;
+  if(isNaN(S.adx[i])||S.adx[i]<CFG.regAdx||S.atr[i]<=S.atrMa[i])return 0;
   return d;
 }
 function sigMean(X,i,S){
@@ -265,14 +266,26 @@ function gateReason(all,oos,minOOS,oosPF){
 function setStats(t,color){
   $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';fitSoon();
 }
+function applyOverlays(S){
+  const line=a=>a.map((v,i)=>isFinite(v)?{time:D[i].time,value:v}:null).filter(Boolean);
+  const bb=k=>S.sma20.map((m,i)=>m+k*S.sd20[i]);
+  const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev';
+  e21S.setData(isT?line(S.e21):[]);
+  e50S.setData(isT?line(S.e50):[]);
+  e200S.setData(isT||isD?line(S.e200):[]);
+  dhS.setData(isD?line(S.dh):[]);
+  dlS.setData(isD?line(S.dl):[]);
+  bbU.setData(isM?line(bb(2)):[]);
+  bbM.setData(isM?line(S.sma20):[]);
+  bbL.setData(isM?line(bb(-2)):[]);
+}
 function analyze(){
   const n=D.length,st=STRATS[strat];
   if(n<260){setStats('تعداد کندل برای تحلیل کافی نیست ('+n+')','#f0b429');return;}
   const nClosed=n-1;
   const S=mkS(D,H,tf);
   const rng=firstView?null:chart.timeScale().getVisibleLogicalRange();
-  const line=a=>a.map((v,i)=>isNaN(v)?null:{time:D[i].time,value:v}).filter(Boolean);
-  e21S.setData(line(S.e21));e50S.setData(line(S.e50));e200S.setData(line(S.e200));
+  applyOverlays(S);
   rsiS.setData(D.map((x,i)=>isNaN(S.rsi[i])?{time:x.time}:{time:x.time,value:S.rsi[i]}));
 
   const T=backtest(D,S,nClosed,st);
@@ -319,6 +332,7 @@ async function runScan(){
   if(!src){$('scan').textContent='ابتدا صبر کنید تا چارت بارگیری شود.';return;}
   scanning=true;cancelScan=false;
   $('scanBtn').textContent='توقف اسکن';
+  $('valBtn').disabled=true;
   const lines=[],tfList=Object.keys(SCAN_TFS),keys=Object.keys(STRATS),pool={};
   tfList.forEach(t=>{pool[t]={};keys.forEach(k=>pool[t][k]={all:[],OOS:[]});});
   const total=SCAN_SYMS.length*tfList.length;let step=0;
@@ -367,6 +381,62 @@ async function runScan(){
   show('');
   scanning=false;cancelScan=false;
   $('scanBtn').textContent='شروع دوباره‌ی اسکن';
+  $('valBtn').disabled=false;
+}
+
+/* ---------- validation ---------- */
+async function runValidate(){
+  if(scanning)return;
+  if(!src){$('val').textContent='ابتدا صبر کنید تا چارت بارگیری شود.';return;}
+  scanning=true;$('valBtn').disabled=true;$('scanBtn').disabled=true;
+  const out=[],show=x=>{$('val').textContent=(x?x+'\n\n':'')+out.join('\n');fitSoon();};
+  const base=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'];
+  const fresh=['ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','DOTUSDT'];
+  const st=STRATS.regime,data={};
+  try{
+    for(const s of base.concat(fresh)){
+      show('در حال دریافت '+s+' ...');
+      try{
+        const X=await history(src,s,'4h',5000);
+        let Hx=[];try{Hx=await history(src,s,'1d',900);}catch(e){}
+        if(X.length>=400)data[s]={X,Hx};else out.push(`${s}: داده کافی نیست`);
+      }catch(e){out.push(`${s}: خطا در دریافت`);}
+    }
+    const run=s=>{const d=data[s],S=mkS(d.X,d.Hx,'4h');return backtest(d.X,S,d.X.length-1,st).map(t=>({...t,ts:d.X[t.i].time,s}));};
+    const pool=list=>{let T=[];list.filter(s=>data[s]).forEach(s=>{T=T.concat(run(s));});T.sort((a,b)=>a.ts-b.ts);return T;};
+    const line=(name,T)=>{const a=stats(T);return `${name}: معامله ${a.n} | برد ${a.wr.toFixed(0)}% | PF ${f2(a.pf)} | امید ${f2(a.exp)}R | افت ${f2(a.dd)}R | جمع ${f2(a.tot)}R`;};
+    out.length=0;
+    out.push('——— ۱) نمادهای اصلی ———');
+    base.filter(s=>data[s]).forEach(s=>out.push(line(s,run(s))));
+    const TB=pool(base);
+    out.push(line('جمع',TB));
+    out.push(line('فقط خرید',TB.filter(t=>t.d>0)));
+    out.push(line('فقط فروش',TB.filter(t=>t.d<0)));
+    out.push('');
+    out.push('——— ۲) نمادهای جدید (قبلاً دیده نشده‌اند) ———');
+    fresh.filter(s=>data[s]).forEach(s=>out.push(line(s,run(s))));
+    const TF=pool(fresh),A=stats(TF);
+    out.push(line('جمع',TF));
+    const r=gateReason(A,A,0,1);
+    out.push('نتیجه: '+(r===''?'✅ قبول':'❌ رد — '+r));
+    out.push('');
+    out.push('——— ۳) ثبات با تغییر کوچک پارامتر (نمادهای اصلی) ———');
+    const old={don:CFG.don,regAdx:CFG.regAdx};let good=0;
+    try{
+      for(const [dn,ad] of [[30,25],[55,25],[40,20],[40,30]]){
+        CFG.don=dn;CFG.regAdx=ad;
+        const T=pool(base);
+        if(stats(T).pf>1.1)good++;
+        out.push(line(`کانال ${dn} و ADX ${ad}`,T));
+      }
+    }finally{CFG.don=old.don;CFG.regAdx=old.regAdx;}
+    out.push('');
+    if(r===''&&good>=3)out.push('جمع‌بندی: روی نمادهای جدید و با تغییر پارامتر هم مثبت ماند. گام بعدی تست زنده‌ی بدون پول است.');
+    else out.push(`جمع‌بندی: ثبات کافی نیست (نمادهای جدید: ${r===''?'قبول':'رد'}، پارامترهای مثبت: ${good} از ۴). به این استراتژی تکیه نکنید.`);
+    out.push('نتیجه‌ی گذشته آینده را تضمین نمی‌کند.');
+    show('');
+  }catch(e){out.push('خطا: '+e.message);show('');}
+  scanning=false;$('valBtn').disabled=false;$('scanBtn').disabled=false;
 }
 
 /* ---------- live ---------- */
@@ -478,6 +548,11 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
   e21S=chart.addLineSeries({color:'#00bcd4',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
   e50S=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
   e200S=chart.addLineSeries({color:'#ff5252',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
+  dhS=chart.addLineSeries({color:'#26a69a',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  dlS=chart.addLineSeries({color:'#ef5350',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbU=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbM=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
+  bbL=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
   rsiS=chart2.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
   [30,70].forEach(p=>rsiS.createPriceLine({price:p,color:'#6b7280',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
 
@@ -494,6 +569,7 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
   ['d1','d2','d3'].forEach(id=>$(id).addEventListener('toggle',fitSoon));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();if(!scanning)load();}});
   $('scanBtn').onclick=runScan;
+  $('valBtn').onclick=runValidate;
 
   const tfBox=$('tfs');
   TFS.forEach(t=>{
