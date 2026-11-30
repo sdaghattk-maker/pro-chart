@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fa">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
@@ -54,7 +54,7 @@ async function loadLib(){
 }
 
 const TFS=['1m','5m','15m','1h','4h','1d'];
-let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0;
+let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,count=0;
 let chart,candles,vol,e21,e200;
 
 function fit(){
@@ -81,6 +81,7 @@ function ema(arr,p){
   return out;
 }
 const volColor=(o,c)=>c>=o?'#26a69a66':'#ef535066';
+const status=(label,price)=>msg(label+' | '+count+' candles | '+price);
 
 async function bin(base,s,t,n){
   const r=await fetch(`${base}/api/v3/klines?symbol=${s}&interval=${t}&limit=${n}`);
@@ -122,7 +123,7 @@ function startPolling(mySrc,myGen){
     try{
       const x=await mySrc.get(sym,tf,3);
       x.forEach(push);
-      msg(mySrc.name+' | '+x[x.length-1].close);
+      status(mySrc.name,x[x.length-1].close);
     }catch(e){}
   },3000);
 }
@@ -133,7 +134,7 @@ function startWS(myGen){
     const k=JSON.parse(e.data).k;
     const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
     push(c);
-    msg('Binance live | '+c.close);
+    status('Binance live',c.close);
   };
   ws.onerror=()=>{ if(myGen===gen)startPolling(src,myGen); };
   ws.onclose=()=>{ if(myGen===gen)startPolling(src,myGen); };
@@ -142,7 +143,7 @@ function startWS(myGen){
 async function load(){
   stopLive();
   const myGen=++gen;
-  msg('در حال بارگذاری...');
+  msg('Loading...');
   let d=null;
   for(const s of SOURCES){
     try{
@@ -151,7 +152,8 @@ async function load(){
     }catch(e){}
   }
   if(myGen!==gen)return;
-  if(!d){msg('هیچ منبعی جواب نداد. VPN را روشن/خاموش کنید');return;}
+  if(!d){msg('No data source responded. Try VPN on/off');return;}
+  count=d.length;
   candles.setData(d.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   vol.setData(d.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
   const closes=d.map(x=>x.close);
@@ -159,12 +161,12 @@ async function load(){
   e21.setData(line(ema(closes,21)));
   e200.setData(line(ema(closes,200)));
   fitSoon();
-  msg(src.name+' | '+d.length+' کندل | '+d[d.length-1].close);
+  status(src.name,d[d.length-1].close);
   if(src.ws)startWS(myGen);else startPolling(src,myGen);
 }
 
 (async()=>{
-  if(!(await loadLib())){msg('کتابخانه چارت باز نشد. اینترنت/VPN را بررسی کنید');return;}
+  if(!(await loadLib())){msg('Chart library failed to load. Check internet/VPN');return;}
   chart=LightweightCharts.createChart($('chart'),{
     width:document.documentElement.clientWidth||360,
     height:400,
