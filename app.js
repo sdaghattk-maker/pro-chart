@@ -1,12 +1,14 @@
-const CFG={fee:0.0004,slip:0.0001,slMult:1.5,tpMult:3,adxMin:20,volMult:1.2,maxBars:48,history:5000,minTrades:30,minPF:1.2};
+const CFG={fee:0.0004,slip:0.0001,slMult:1.5,tpMult:3,adxMin:20,volMult:1.2,maxBars:48,history:6000,minTrades:30,minPF:1.2};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
 const HTFMAP={'1m':'15m','5m':'1h','15m':'4h','1h':'4h','4h':'1d','1d':'1d'};
+const SCAN_SYMS=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'];
+const SCAN_TFS={'15m':10000,'1h':15000,'4h':5000};
 const $=id=>document.getElementById(id);
 
 let mode='-',lastPrice='-',lastTime='-',lastErr='';
 function render(){
-  $('status').textContent=`${mode} | ${D.length} candles | ${lastPrice} | upd ${lastTime}`+(lastErr?` | err: ${lastErr}`:'');
+  $('status').textContent=`${mode} | ${D.length} کندل | ${lastPrice} | ${lastTime}`+(lastErr?` | خطا: ${lastErr}`:'');
 }
 function stamp(p,m){lastPrice=p;mode=m;lastTime=new Date().toLocaleTimeString('en-GB');render();}
 window.addEventListener('error',e=>{
@@ -66,7 +68,8 @@ const SOURCES=[
 
 async function history(source,s,t,target){
   let all=[],end=null,guard=0;
-  while(all.length<target&&guard++<14){
+  const maxPages=Math.ceil(target/source.per)+3;
+  while(all.length<target&&guard++<maxPages){
     let page;
     try{page=await source.get(s,t,source.per,end);}
     catch(e){if(!all.length)throw e;break;}
@@ -129,9 +132,28 @@ function adxCalc(X,p){
 }
 
 /* ---------- strategy ---------- */
-function sigAt(i,S){
+function mkS(X,Hx,tfx){
+  const n=X.length,C=X.map(x=>x.close),S={};
+  S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
+  S.rsi=rsiCalc(C,14);
+  const A=adxCalc(X,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
+  S.va=smaArr(X.map(x=>x.volume),20);
+  S.hb=new Array(n).fill(true);S.hs=new Array(n).fill(true);
+  S.htfOn=Hx.length>60;
+  if(S.htfOn){
+    const hE=emaArr(Hx.map(x=>x.close),50),hd=TFSEC[HTFMAP[tfx]];
+    let j=-1;
+    for(let i=0;i<n;i++){
+      while(j+1<Hx.length&&Hx[j+1].time+hd<=X[i].time)j++;
+      if(j<0||isNaN(hE[j])){S.hb[i]=false;S.hs[i]=false;}
+      else{S.hb[i]=Hx[j].close>hE[j];S.hs[i]=Hx[j].close<hE[j];}
+    }
+  }
+  return S;
+}
+function sigAt(X,i,S){
   if(i<210)return 0;
-  const c=D[i].close,l=D[i].low,h=D[i].high,v=D[i].volume;
+  const c=X[i].close,l=X[i].low,h=X[i].high,v=X[i].volume;
   const e21=S.e21[i],e50=S.e50[i],e200=S.e200[i],r=S.rsi[i],rp=S.rsi[i-1],a=S.adx[i],va=S.va[i];
   if([e21,e50,e200,r,rp,a,va,S.atr[i],S.diP[i],S.diM[i]].some(isNaN))return 0;
   if(a<CFG.adxMin||v<va*CFG.volMult)return 0;
@@ -141,17 +163,17 @@ function sigAt(i,S){
   if(S.hs[i]&&c<e200&&e21<e50&&e50<e200&&S.diM[i]>S.diP[i]&&h>=e21&&c<e21&&r<rp&&mx>=55&&r>35)return -1;
   return 0;
 }
-function backtest(S,nClosed){
+function backtest(X,S,nClosed){
   const T=[];let i=210;
   while(i<nClosed-2){
-    const d=sigAt(i,S);
+    const d=sigAt(X,i,S);
     if(!d){i++;continue;}
-    const ep=D[i+1].open*(1+d*CFG.slip);
+    const ep=X[i+1].open*(1+d*CFG.slip);
     const sd=CFG.slMult*S.atr[i];
     const sl=ep-d*sd,tp=ep+d*CFG.tpMult*S.atr[i];
     let exit=null,j=i+1;
     for(;j<nClosed&&j<=i+CFG.maxBars;j++){
-      const b=D[j];
+      const b=X[j];
       const hitS=d>0?b.low<=sl:b.high>=sl;
       const hitT=d>0?b.high>=tp:b.low<=tp;
       if(hitS){exit=sl;break;}
@@ -177,68 +199,56 @@ function stats(T){
   return{n,wr:w/n*100,pf:gl>0?gw/gl:(gw>0?99:0),exp:eq/n,dd,tot:eq};
 }
 const f2=x=>x.toFixed(2);
-const fmt=(n,s)=>`${n}: trades ${s.n} | win ${s.wr.toFixed(0)}% | PF ${f2(s.pf)} | exp ${f2(s.exp)}R | maxDD ${f2(s.dd)}R | total ${f2(s.tot)}R`;
+function fmt(name,s,showDD=true){
+  return `${name}: معامله ${s.n} | برد ${s.wr.toFixed(0)}% | PF ${f2(s.pf)} | امید ریاضی ${f2(s.exp)}R`+(showDD?` | افت ${f2(s.dd)}R`:'')+` | جمع ${f2(s.tot)}R`;
+}
+function gateReason(all,oos,minOOS){
+  if(all.n<CFG.minTrades)return `تعداد معاملات کم است (${all.n} از ${CFG.minTrades})`;
+  if(all.pf<CFG.minPF)return `PF برابر ${f2(all.pf)} و کمتر از ${CFG.minPF} است`;
+  if(all.exp<=0)return 'امید ریاضی مثبت نیست';
+  if(oos.n<minOOS)return 'معاملات خارج‌نمونه کم است';
+  if(oos.pf<1)return `در آزمون خارج‌نمونه رد شد (PF ${f2(oos.pf)})`;
+  return '';
+}
 
-/* ---------- analysis ---------- */
+/* ---------- analysis (main chart) ---------- */
 function setStats(t,color){
   $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';fitSoon();
 }
 function analyze(){
   const n=D.length;
-  if(n<260){setStats('Not enough candles ('+n+') for analysis.','#f0b429');return;}
+  if(n<260){setStats('تعداد کندل برای تحلیل کافی نیست ('+n+')','#f0b429');return;}
   const nClosed=n-1;
-  const C=D.map(x=>x.close);
-  const S={};
-  S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
-  S.rsi=rsiCalc(C,14);
-  const A=adxCalc(D,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
-  S.va=smaArr(D.map(x=>x.volume),20);
-
-  let htfNote='HTF filter ON ('+HTFMAP[tf]+')';
-  S.hb=new Array(n).fill(true);S.hs=new Array(n).fill(true);
-  if(H.length>60){
-    const hE=emaArr(H.map(x=>x.close),50),hd=TFSEC[HTFMAP[tf]];
-    let j=-1;
-    for(let i=0;i<n;i++){
-      while(j+1<H.length&&H[j+1].time+hd<=D[i].time)j++;
-      if(j<0||isNaN(hE[j])){S.hb[i]=false;S.hs[i]=false;}
-      else{S.hb[i]=H[j].close>hE[j];S.hs[i]=H[j].close<hE[j];}
-    }
-  }else htfNote='HTF filter OFF (no data)';
-
+  const S=mkS(D,H,tf);
   const rng=firstView?null:chart.timeScale().getVisibleLogicalRange();
   const line=a=>a.map((v,i)=>isNaN(v)?null:{time:D[i].time,value:v}).filter(Boolean);
   e21S.setData(line(S.e21));e50S.setData(line(S.e50));e200S.setData(line(S.e200));
   rsiS.setData(D.map((x,i)=>isNaN(S.rsi[i])?{time:x.time}:{time:x.time,value:S.rsi[i]}));
 
-  const T=backtest(S,nClosed);
+  const T=backtest(D,S,nClosed);
   const split=Math.floor(nClosed*0.7);
   const all=stats(T),IS=stats(T.filter(t=>t.i<split)),OOS=stats(T.filter(t=>t.i>=split));
-  let reason='';
-  if(all.n<CFG.minTrades)reason='too few trades ('+all.n+' < '+CFG.minTrades+')';
-  else if(all.pf<CFG.minPF)reason='profit factor '+f2(all.pf)+' < '+CFG.minPF;
-  else if(all.exp<=0)reason='expectancy not positive';
-  else if(OOS.n<5)reason='too few out-of-sample trades';
-  else if(OOS.pf<1)reason='fails out-of-sample test (PF '+f2(OOS.pf)+')';
+  const reason=gateReason(all,OOS,5);
   const pass=reason==='';
 
   if(pass){
     candles.setMarkers(T.map(t=>({time:D[t.i].time,position:t.d>0?'belowBar':'aboveBar',color:t.d>0?'#26a69a':'#ef5350',shape:t.d>0?'arrowUp':'arrowDown',text:t.d>0?'L':'S'})));
   }else candles.setMarkers([]);
 
-  let txt=`${sym} ${tf} | ${htfNote} | fee ${(CFG.fee*100).toFixed(2)}%/side, slip ${(CFG.slip*100).toFixed(2)}%/side | SL ${CFG.slMult}ATR TP ${CFG.tpMult}ATR\n`;
-  txt+=fmt('ALL',all)+'\n'+fmt('IN-SAMPLE 70%',IS)+'\n'+fmt('OUT-OF-SAMPLE 30%',OOS)+'\n';
+  let txt=`${sym} ${tf} | فیلتر روند تایم بالاتر: ${S.htfOn?'روشن ('+HTFMAP[tf]+')':'خاموش (داده نیست)'}\n`;
+  txt+=`کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ در هر طرف | حد ضرر ${CFG.slMult}×ATR | هدف ${CFG.tpMult}×ATR\n`;
+  txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
-    txt+='GATE: PASS - signals shown on chart (L=long, S=short).';
-    const last=nClosed-1,d=sigAt(last,S);
+    txt+='دروازه‌ی کیفیت: ✅ قبول. سیگنال‌ها روی چارت نمایش داده می‌شوند (L خرید، S فروش).';
+    const last=nClosed-1,d=sigAt(D,last,S);
     if(d){
       const sd=CFG.slMult*S.atr[last],c=D[last].close;
-      txt+=`\nLATEST SIGNAL: ${d>0?'LONG':'SHORT'} on closed bar | ref ${c.toFixed(2)} | SL ${(c-d*sd).toFixed(2)} | TP ${(c+d*CFG.tpMult*S.atr[last]).toFixed(2)}`;
-    }else txt+='\nNo signal on the latest closed bar.';
+      txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} روی کندل بسته‌شده | قیمت مرجع ${c.toFixed(2)} | حد ضرر ${(c-d*sd).toFixed(2)} | هدف ${(c+d*CFG.tpMult*S.atr[last]).toFixed(2)}`;
+    }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
     color='#26a69a';
   }else{
-    txt+='GATE: NO EDGE - signals hidden. Reason: '+reason+'. Try another symbol or timeframe.';
+    txt+=`دروازه‌ی کیفیت: ❌ بدون مزیت آماری. سیگنال‌ها پنهان هستند.\nدلیل: ${reason}.\nاسکن چندنمادی را امتحان کنید.`;
     color='#ef9a9a';
   }
   setStats(txt,color);
@@ -247,6 +257,58 @@ function analyze(){
     chart.timeScale().setVisibleLogicalRange({from:n-160,to:n+8});
     firstView=false;
   }else if(rng)chart.timeScale().setVisibleLogicalRange(rng);
+}
+
+/* ---------- scan ---------- */
+let scanning=false,cancelScan=false;
+async function runScan(){
+  if(scanning){cancelScan=true;return;}
+  if(!src){$('scan').textContent='ابتدا صبر کنید تا چارت بارگیری شود.';return;}
+  scanning=true;cancelScan=false;
+  $('scanBtn').textContent='توقف اسکن';
+  const lines=[],pool={},tfList=Object.keys(SCAN_TFS);
+  tfList.forEach(t=>pool[t]={all:[],OOS:[]});
+  const total=SCAN_SYMS.length*tfList.length;let step=0;
+  const show=extra=>{$('scan').textContent=(extra?extra+'\n\n':'')+lines.join('\n');fitSoon();};
+  for(const t of tfList){
+    for(const s of SCAN_SYMS){
+      if(cancelScan)break;
+      step++;
+      show(`در حال اسکن ${step} از ${total}: ${s} ${t} ...`);
+      try{
+        const X=await history(src,s,t,SCAN_TFS[t]);
+        const ht=HTFMAP[t];
+        const need=Math.min(5000,Math.ceil(X.length*TFSEC[t]/TFSEC[ht])+60);
+        let Hx=[];
+        try{Hx=await history(src,s,ht,need);}catch(e){}
+        if(X.length<400){lines.push(`${s} ${t}: داده کافی نیست`);continue;}
+        const S=mkS(X,Hx,t),nC=X.length-1,T=backtest(X,S,nC),sp=Math.floor(nC*0.7);
+        const a=stats(T);
+        pool[t].all.push(...T);
+        pool[t].OOS.push(...T.filter(x=>x.i>=sp));
+        lines.push(`${s} ${t}: ${X.length} کندل | معامله ${a.n} | PF ${f2(a.pf)} | امید ${f2(a.exp)}R`);
+      }catch(e){lines.push(`${s} ${t}: خطا در دریافت داده`);}
+    }
+  }
+  lines.push('');
+  lines.push('——— نتیجه‌ی جمع‌شده برای هر تایم‌فریم ———');
+  let anyPass=false;
+  tfList.forEach(t=>{
+    const A=stats(pool[t].all),O=stats(pool[t].OOS);
+    const r=A.n?gateReason(A,O,10):'داده‌ای نیست';
+    lines.push(`⏱ ${t}: `+fmt('همه',A,false));
+    lines.push(`   `+fmt('خارج‌نمونه',O,false));
+    if(r==='')anyPass=true;
+    lines.push(`   نتیجه: ${r===''?'✅ قبول':'❌ رد — '+r}`);
+  });
+  lines.push('');
+  lines.push(cancelScan?'اسکن متوقف شد.':(anyPass
+    ?'حداقل یک تایم‌فریم قبول شد. همان تایم‌فریم را روی چارت انتخاب کنید و آمار هر نماد را ببینید.'
+    :'هیچ تایم‌فریمی مزیت آماری پایدار نشان نداد. نباید به این قوانین برای معامله اعتماد کرد.'));
+  lines.push('توجه: چون چندین ترکیب آزمایش شده، فقط نتیجه‌ی جمع‌شده معتبر است، نه بهترین نماد تنها. نتیجه‌ی گذشته آینده را تضمین نمی‌کند.');
+  show('');
+  scanning=false;cancelScan=false;
+  $('scanBtn').textContent='شروع دوباره‌ی اسکن';
 }
 
 /* ---------- live ---------- */
@@ -273,8 +335,8 @@ function startPolling(mySrc,myGen){
       if(myGen!==gen)return;
       x.sort((a,b)=>a.time-b.time).forEach(push);
       lastErr='';
-      stamp(x[x.length-1].close,mySrc.name+' poll 2s');
-    }catch(e){lastErr='poll fail';render();}
+      stamp(x[x.length-1].close,mySrc.name+' (هر ۲ ثانیه)');
+    }catch(e){lastErr='دریافت قیمت ناموفق';render();}
   },2000);
 }
 function startWS(myGen,idx){
@@ -295,7 +357,7 @@ function startWS(myGen,idx){
     if(myGen!==gen)return;
     const k=JSON.parse(e.data).k;
     const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
-    lastWs=Date.now();push(c);stamp(c.close,'Binance ws live');
+    lastWs=Date.now();push(c);stamp(c.close,'Binance (زنده)');
   };
   sock.onerror=next;sock.onclose=next;
 }
@@ -303,26 +365,29 @@ function startWS(myGen,idx){
 async function load(){
   stopLive();
   const myGen=++gen;
-  mode='Loading history';lastErr='';lastBarTime=0;firstView=true;render();
-  setStats('Loading history and running backtest...','#f0b429');
+  mode='در حال بارگیری تاریخچه';lastErr='';lastBarTime=0;firstView=true;render();
+  setStats('در حال دریافت تاریخچه و اجرای بک‌تست...','#f0b429');
   let d=null;
   for(const s of SOURCES){
     try{
       const x=await history(s,sym,tf,CFG.history);
       if(x&&x.length){d=x;src=s;break;}
-    }catch(e){lastErr=s.name+' failed';}
+    }catch(e){lastErr=s.name+' ناموفق';}
   }
   if(myGen!==gen)return;
-  if(!d){mode='No data';lastErr='No source responded. Try VPN on/off';render();setStats('No data.','#ef9a9a');return;}
-  D=d;
-  H=[];
-  try{H=await history(src,sym,HTFMAP[tf],1000);}catch(e){H=[];}
+  if(!d){mode='بدون داده';lastErr='هیچ منبعی جواب نداد. فیلترشکن را روشن/خاموش کنید';render();setStats('داده‌ای دریافت نشد.','#ef9a9a');return;}
+  D=d;H=[];
+  try{
+    const ht=HTFMAP[tf];
+    const need=Math.min(5000,Math.ceil(D.length*TFSEC[tf]/TFSEC[ht])+60);
+    H=await history(src,sym,ht,need);
+  }catch(e){H=[];}
   if(myGen!==gen)return;
   lastBarTime=D[D.length-1].time;
   candles.setData(D.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   vol.setData(D.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
   analyze();
-  stamp(D[D.length-1].close,src.name+' loaded');
+  stamp(D[D.length-1].close,src.name+' (بارگیری شد)');
   startPolling(src,myGen);
   if(src.name==='Binance')startWS(myGen,0);
 }
@@ -331,7 +396,7 @@ async function load(){
 function fit(){
   if(!chart)return;
   const w=Math.max(200,document.documentElement.clientWidth||360);
-  const used=$('bar').offsetHeight+$('stats').offsetHeight+$('foot').offsetHeight+110+12;
+  const used=$('bar').offsetHeight+$('d1').offsetHeight+$('d2').offsetHeight+$('d3').offsetHeight+$('foot').offsetHeight+110+12;
   const h=Math.max(260,(window.innerHeight||600)-used);
   $('chart').style.height=h+'px';
   chart.resize(w,h);chart2.resize(w,110);
@@ -339,7 +404,7 @@ function fit(){
 function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit,800);}
 
 (async()=>{
-  if(!(await loadLib())){mode='Error';lastErr='Chart library failed to load';render();return;}
+  if(!(await loadLib())){mode='خطا';lastErr='کتابخانه‌ی چارت باز نشد';render();return;}
   const base={
     layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
     grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
@@ -368,7 +433,9 @@ function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit
   window.addEventListener('resize',fitSoon);
   window.addEventListener('orientationchange',fitSoon);
   window.addEventListener('pageshow',fitSoon);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();load();}});
+  ['d1','d2','d3'].forEach(id=>$(id).addEventListener('toggle',fitSoon));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();if(!scanning)load();}});
+  $('scanBtn').onclick=runScan;
 
   const tfBox=$('tfs');
   TFS.forEach(t=>{
