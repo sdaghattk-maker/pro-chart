@@ -1,4 +1,4 @@
-const VER='v15';
+const VER='v16';
 const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
@@ -14,7 +14,11 @@ function render(){
 function stamp(p,m){lastPrice=p;mode=m;lastTime=new Date().toLocaleTimeString('en-GB');render();}
 window.addEventListener('error',e=>{
   if(e.message&&e.message.indexOf('ResizeObserver')>-1){e.stopImmediatePropagation();return;}
-  lastErr='JS '+e.message+' L'+e.lineno;render();
+  lastErr='JS '+e.message+' L'+e.lineno+':'+e.colno;render();
+});
+window.addEventListener('unhandledrejection',e=>{
+  const r=e.reason;
+  lastErr='PR '+(r&&r.message?r.message:String(r));render();
 });
 
 const LIBS=[
@@ -36,7 +40,7 @@ async function loadLib(){
   return false;
 }
 
-let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true;
+let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true,loading=false;
 let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,syncing=false;
 let dhS,dlS,bbU,bbM,bbL,plines=[];
 
@@ -382,7 +386,7 @@ function applyOverlays(S){
     }
   }
 }
-function analyze(){
+function analyzeInner(){
   const n=D.length,st=STRATS[strat];
   if(n<260){setStats('تعداد کندل برای تحلیل کافی نیست ('+n+')','#f0b429');return;}
   const nClosed=n-1;
@@ -439,6 +443,14 @@ function analyze(){
     firstView=false;
   }else if(rng)chart.timeScale().setVisibleLogicalRange(rng);
 }
+function analyze(){
+  try{analyzeInner();}
+  catch(e){
+    const st=String(e.stack||'').split('\n').slice(0,3).join('\n');
+    setStats('خطا در تحلیل: '+e.message+'\n'+st,'#ef9a9a');
+    lastErr='analyze: '+e.message;render();
+  }
+}
 
 /* ---------- scan ---------- */
 let scanning=false,cancelScan=false;
@@ -449,6 +461,7 @@ async function runScan(){
   $('scanBtn').textContent='توقف اسکن';
   $('valBtn').disabled=true;
   const lines=[],tfList=Object.keys(SCAN_TFS),keys=Object.keys(STRATS),pool={};
+  lines.push(`نسخه ${VER} | تعداد استراتژی‌ها: ${keys.length}`);
   tfList.forEach(t=>{pool[t]={};keys.forEach(k=>pool[t][k]={all:[],OOS:[]});});
   const total=SCAN_SYMS.length*tfList.length;let step=0;
   const show=extra=>{$('scan').textContent=(extra?extra+'\n\n':'')+lines.join('\n');};
@@ -471,7 +484,7 @@ async function runScan(){
           pool[t][k].OOS.push(...T.filter(x=>x.i>=sp));
         });
         lines.push(`${s} ${t}: ${X.length} کندل بررسی شد`);
-      }catch(e){lines.push(`${s} ${t}: خطا در دریافت داده`);}
+      }catch(e){lines.push(`${s} ${t}: خطا (${e.message})`);}
     }
   }
   lines.push('');
@@ -557,7 +570,7 @@ async function runValidate(){
 /* ---------- live ---------- */
 const volColor=(o,c)=>c>=o?'#26a69a66':'#ef535066';
 function push(c){
-  if(c.time<lastBarTime)return;
+  if(loading||c.time<lastBarTime)return;
   const newBar=c.time>lastBarTime;
   lastBarTime=c.time;
   candles.update({time:c.time,open:c.open,high:c.high,low:c.low,close:c.close});
@@ -571,11 +584,11 @@ function stopLive(){
 }
 function startPolling(mySrc,myGen){
   timer=setInterval(async()=>{
-    if(myGen!==gen)return;
+    if(myGen!==gen||loading)return;
     if(Date.now()-lastWs<5000)return;
     try{
       const x=await mySrc.get(sym,tf,3);
-      if(myGen!==gen)return;
+      if(myGen!==gen||loading)return;
       x.sort((a,b)=>a.time-b.time).forEach(push);
       lastErr='';
       stamp(x[x.length-1].close,mySrc.name+' (هر ۲ ثانیه)');
@@ -597,10 +610,13 @@ function startWS(myGen,idx){
   setTimeout(()=>{if(!opened&&ws===sock){try{sock.close();}catch(e){}next();}},4000);
   sock.onopen=()=>{opened=true;};
   sock.onmessage=e=>{
-    if(myGen!==gen)return;
-    const k=JSON.parse(e.data).k;
-    const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
-    lastWs=Date.now();push(c);stamp(c.close,'Binance (زنده)');
+    if(myGen!==gen||loading)return;
+    try{
+      const k=JSON.parse(e.data).k;
+      if(!k)return;
+      const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
+      lastWs=Date.now();push(c);stamp(c.close,'Binance (زنده)');
+    }catch(err){lastErr='ws: '+err.message;render();}
   };
   sock.onerror=next;sock.onclose=next;
 }
@@ -608,6 +624,7 @@ function startWS(myGen,idx){
 async function load(){
   stopLive();
   const myGen=++gen;
+  loading=true;
   mode='در حال بارگیری تاریخچه';lastErr='';lastBarTime=0;firstView=true;render();
   setStats('در حال دریافت تاریخچه و اجرای بک‌تست...','#f0b429');
   let d=null;
@@ -618,7 +635,7 @@ async function load(){
     }catch(e){lastErr=s.name+' ناموفق';}
   }
   if(myGen!==gen)return;
-  if(!d){mode='بدون داده';lastErr='هیچ منبعی جواب نداد. فیلترشکن را روشن/خاموش کنید';render();setStats('داده‌ای دریافت نشد.','#ef9a9a');return;}
+  if(!d){loading=false;mode='بدون داده';lastErr='هیچ منبعی جواب نداد. فیلترشکن را روشن/خاموش کنید';render();setStats('داده‌ای دریافت نشد.','#ef9a9a');return;}
   D=d;H=[];
   try{
     const ht=HTFMAP[tf];
@@ -626,13 +643,28 @@ async function load(){
     H=await history(src,sym,ht,need);
   }catch(e){H=[];}
   if(myGen!==gen)return;
-  lastBarTime=D[D.length-1].time;
-  candles.setData(D.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-  vol.setData(D.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
+  try{
+    lastBarTime=D[D.length-1].time;
+    candles.setData(D.map(({time,open,high,low,close})=>({time,open,high,low,close})));
+    vol.setData(D.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
+  }catch(e){
+    loading=false;lastErr='setData: '+e.message;render();
+    setStats('خطا در رسم چارت: '+e.message+'\n'+String(e.stack||'').split('\n').slice(0,3).join('\n'),'#ef9a9a');
+    return;
+  }
   analyze();
+  loading=false;
   stamp(D[D.length-1].close,src.name+' (بارگیری شد)');
   startPolling(src,myGen);
   if(src.name==='Binance')startWS(myGen,0);
+}
+
+/* ---------- layout ---------- */
+function resizeAll(){
+  if(!chart||!chart2)return;
+  const w=$('chart').clientWidth||document.documentElement.clientWidth||360;
+  chart.applyOptions({width:w,height:$('chart').clientHeight||300});
+  chart2.applyOptions({width:w,height:$('rsi').clientHeight||100});
 }
 
 /* ---------- init ---------- */
@@ -640,14 +672,15 @@ async function load(){
   render();
   if(!(await loadLib())){mode='خطا';lastErr='کتابخانه‌ی چارت باز نشد';render();return;}
   const base={
-    autoSize:true,
     layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
     grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
-    rightPriceScale:{borderColor:'#2a3140',minimumWidth:64}
+    rightPriceScale:{borderColor:'#2a3140'}
   };
   chart=LightweightCharts.createChart($('chart'),{...base,
+    width:$('chart').clientWidth||360,height:$('chart').clientHeight||300,
     timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5}});
   chart2=LightweightCharts.createChart($('rsi'),{...base,
+    width:$('rsi').clientWidth||360,height:$('rsi').clientHeight||100,
     timeScale:{visible:false,rightOffset:5}});
   candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
   vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:''});
@@ -670,7 +703,14 @@ async function load(){
     if(!r||syncing)return;syncing=true;chart.timeScale().setVisibleLogicalRange(r);syncing=false;
   });
 
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!scanning)load();});
+  window.addEventListener('resize',resizeAll);
+  window.addEventListener('orientationchange',()=>setTimeout(resizeAll,300));
+  window.addEventListener('pageshow',resizeAll);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)return;
+    resizeAll();
+    if(!scanning&&!loading&&Date.now()-lastWs>10000)load();
+  });
   if($('scanBtn'))$('scanBtn').onclick=runScan;
   if($('valBtn'))$('valBtn').onclick=runValidate;
 
@@ -682,6 +722,7 @@ async function load(){
     tfBox.appendChild(b);
   });
   $('sym').onchange=e=>{sym=e.target.value;load();};
-  if($('strat'))$('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
+  if($('strat'))$('strat').onchange=e=>{strat=e.target.value;if(D.length&&!loading)analyze();};
+  resizeAll();
   load();
 })();
