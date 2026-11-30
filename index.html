@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Pro Chart</title>
+<style>
+  html,body{margin:0;height:100%;background:#0e1117;color:#c9d1d9;font-family:sans-serif}
+  #bar{display:flex;gap:6px;padding:6px;flex-wrap:wrap;align-items:center}
+  button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px}
+  button.on{background:#26a69a;color:#000}
+  #chart{width:100%;height:55%;min-height:300px}
+  #log{font-size:12px;padding:6px 8px;color:#f0b429;white-space:pre-wrap;direction:ltr}
+  #foot{font-size:11px;padding:4px 8px;color:#6b7280}
+</style>
+</head>
+<body>
+<div id="bar">
+  <select id="sym">
+    <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
+    <option>BNBUSDT</option><option>XRPUSDT</option>
+  </select>
+  <span id="tfs"></span>
+</div>
+<div id="chart"></div>
+<div id="log">شروع...</div>
+<div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
+
+<script>
+const logEl=document.getElementById('log');
+const log=t=>{logEl.textContent+='\n'+t;};
+window.onerror=(m,u,l)=>log('JS ERROR: '+m+' line '+l);
+
+const LIBS=[
+  'https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js',
+  'https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/lightweight-charts/4.1.1/lightweight-charts.standalone.production.js'
+];
+function loadScript(u){
+  return new Promise((res,rej)=>{
+    const s=document.createElement('script');
+    s.src=u;s.onload=res;s.onerror=()=>rej(new Error('fail '+u));
+    document.head.appendChild(s);
+  });
+}
+async function loadLib(){
+  for(const u of LIBS){
+    try{await loadScript(u);if(window.LightweightCharts){log('کتابخانه OK: '+u.split('/')[2]);return true;}}
+    catch(e){log('کتابخانه ناموفق: '+u.split('/')[2]);}
+  }
+  return false;
+}
+
+const TFS=['1m','5m','15m','1h','4h','1d'];
+let sym='BTCUSDT',tf='5m',src=null,timer=null;
+let chart,candles,vol,e21,e200;
+
+function ema(arr,p){
+  const k=2/(p+1),out=[];let prev=null;
+  arr.forEach((v,i)=>{
+    if(i<p-1){out.push(null);return;}
+    prev=prev===null?arr.slice(0,p).reduce((a,b)=>a+b)/p:v*k+prev*(1-k);
+    out.push(prev);
