@@ -1,4 +1,4 @@
-const VER='v13';
+const VER='v14';
 const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
@@ -154,6 +154,19 @@ function mkS(X,Hx,tfx){
     for(let k=i-CFG.don;k<i;k++){hh=Math.max(hh,X[k].high);ll=Math.min(ll,X[k].low);}
     S.dh[i]=hh;S.dl[i]=ll;
   }
+  S.vw=new Array(n).fill(NaN);S.vsd=new Array(n).fill(NaN);S.vcnt=new Array(n).fill(0);
+  S.vwOk=TFSEC[tfx]<=3600;
+  {
+    let day=-1,sv=0,sp=0,sq=0,cnt=0;
+    for(let i=0;i<n;i++){
+      const dd=Math.floor(X[i].time/86400);
+      if(dd!==day){day=dd;sv=0;sp=0;sq=0;cnt=0;}
+      const tp=(X[i].high+X[i].low+X[i].close)/3,v=X[i].volume;
+      sv+=v;sp+=v*tp;sq+=v*tp*tp;cnt++;
+      S.vcnt[i]=cnt;
+      if(sv>0){const m=sp/sv;S.vw[i]=m;S.vsd[i]=Math.sqrt(Math.max(0,sq/sv-m*m));}
+    }
+  }
   S.hb=new Array(n).fill(true);S.hs=new Array(n).fill(true);
   S.htfOn=Hx.length>60;
   if(S.htfOn){
@@ -202,11 +215,20 @@ function sigMean(X,i,S){
   if(c>m+2*s&&r>70)return -1;
   return 0;
 }
+function sigVwap(X,i,S){
+  if(i<210||!S.vwOk||S.vcnt[i]<8)return 0;
+  const c=X[i].close,m=S.vw[i],s=S.vsd[i],a=S.adx[i];
+  if([m,s,a,S.atr[i]].some(isNaN)||s<=0||a>=25)return 0;
+  if(c<m-2*s)return 1;
+  if(c>m+2*s)return -1;
+  return 0;
+}
 const STRATS={
   trend:{name:'پولبک روند (قبلی)',sig:sigTrend,slM:1.5,tpM:3,maxBars:48,desc:'حد ضرر ۱.۵×ATR، هدف ۳×ATR'},
   donchian:{name:'شکست کانال + دنباله‌دار',sig:sigDon,slM:3,trail:3,maxBars:200,desc:'ورود با شکست سقف/کف ۴۰ کندل، حد ضرر دنباله‌دار ۳×ATR'},
   meanrev:{name:'بازگشت به میانگین',sig:sigMean,slM:2,mid:true,maxBars:24,desc:'ورود بیرون باند بولینگر و RSI حدی، هدف میانگین ۲۰، حد ضرر ۲×ATR'},
-  regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'}
+  regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'},
+  vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'}
 };
 
 function backtest(X,S,nClosed,st){
@@ -218,7 +240,7 @@ function backtest(X,S,nClosed,st){
     const sd=st.slM*S.atr[i];
     let sl=ep-d*sd,tp=null;
     if(st.tpM)tp=ep+d*st.tpM*S.atr[i];
-    if(st.mid){tp=S.sma20[i];if(d*(tp-ep)<=0){i++;continue;}}
+    if(st.mid){tp=S[st.midKey||'sma20'][i];if(d*(tp-ep)<=0){i++;continue;}}
     let ext=ep,exit=null,j=i+1;
     for(;j<nClosed&&j<=i+st.maxBars;j++){
       const b=X[j];
@@ -264,21 +286,22 @@ function gateReason(all,oos,minOOS,oosPF){
 }
 
 /* ---------- analysis (main chart) ---------- */
+function fitSoon(){}
 function setStats(t,color){
-  $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';fitSoon();
+  $('stats').textContent=t;$('stats').style.color=color||'#c9d1d9';
 }
 function applyOverlays(S){
   const line=a=>a.map((v,i)=>isFinite(v)?{time:D[i].time,value:v}:null).filter(Boolean);
   const bb=k=>S.sma20.map((m,i)=>m+k*S.sd20[i]);
-  const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev';
+  const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev',isV=strat==='vwapsd';
   e21S.setData(isT?line(S.e21):[]);
   e50S.setData(isT?line(S.e50):[]);
   e200S.setData(isT||isD?line(S.e200):[]);
   dhS.setData(isD?line(S.dh):[]);
   dlS.setData(isD?line(S.dl):[]);
-  bbU.setData(isM?line(bb(2)):[]);
-  bbM.setData(isM?line(S.sma20):[]);
-  bbL.setData(isM?line(bb(-2)):[]);
+  bbU.setData(isM?line(bb(2)):isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):[]);
+  bbM.setData(isM?line(S.sma20):isV?line(S.vw):[]);
+  bbL.setData(isM?line(bb(-2)):isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):[]);
 }
 function analyze(){
   const n=D.length,st=STRATS[strat];
@@ -301,6 +324,7 @@ function analyze(){
 
   let txt=`${sym} ${tf} | استراتژی: ${st.name}\n${st.desc}\n`;
   txt+=`فیلتر روند تایم بالاتر: ${S.htfOn?'در دسترس ('+HTFMAP[tf]+')':'داده نیست'} | کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ هر طرف\n`;
+  if(strat==='vwapsd'&&!S.vwOk)txt+='توجه: این استراتژی روی این تایم‌فریم غیرفعال است. ۱۵ دقیقه یا ۱ ساعته را انتخاب کنید.\n';
   txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
@@ -310,7 +334,7 @@ function analyze(){
       const c=D[last].close,sd=st.slM*S.atr[last];
       txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
       if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
-      else if(st.mid)txt+=` | هدف ${S.sma20[last].toFixed(2)}`;
+      else if(st.mid)txt+=` | هدف ${S[st.midKey||'sma20'][last].toFixed(2)}`;
       else txt+=' | خروج با حد ضرر دنباله‌دار';
     }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
     color='#26a69a';
@@ -337,7 +361,7 @@ async function runScan(){
   const lines=[],tfList=Object.keys(SCAN_TFS),keys=Object.keys(STRATS),pool={};
   tfList.forEach(t=>{pool[t]={};keys.forEach(k=>pool[t][k]={all:[],OOS:[]});});
   const total=SCAN_SYMS.length*tfList.length;let step=0;
-  const show=extra=>{$('scan').textContent=(extra?extra+'\n\n':'')+lines.join('\n');fitSoon();};
+  const show=extra=>{$('scan').textContent=(extra?extra+'\n\n':'')+lines.join('\n');};
   for(const t of tfList){
     for(const s of SCAN_SYMS){
       if(cancelScan)break;
@@ -366,7 +390,7 @@ async function runScan(){
   tfList.forEach(t=>{
     keys.forEach(k=>{
       const A=stats(pool[t][k].all),O=stats(pool[t][k].OOS);
-      const r=A.n?gateReason(A,O,15,1.1):'داده‌ای نیست';
+      const r=A.n?gateReason(A,O,15,1.1):'معامله‌ای ثبت نشد';
       lines.push(`⏱ ${t} | ${STRATS[k].name}`);
       lines.push('   '+fmt('همه',A,false));
       lines.push('   '+fmt('خارج‌نمونه',O,false));
@@ -376,7 +400,7 @@ async function runScan(){
   });
   lines.push('');
   if(cancelScan)lines.push('اسکن متوقف شد و نتیجه ناقص است.');
-  else if(passed.length)lines.push('قبول‌شده‌ها: '+passed.join(' ، ')+'\nچون ۱۲ ترکیب تست شده، احتمال قبولی تصادفی وجود دارد. قبل از هر کاری باید روی داده‌ی جدید و بدون تغییر قوانین دوباره بررسی شود.');
+  else if(passed.length)lines.push('قبول‌شده‌ها: '+passed.join(' ، ')+`\nچون ${tfList.length*keys.length} ترکیب تست شده، احتمال قبولی تصادفی وجود دارد. قبل از هر کاری باید روی داده‌ی جدید و بدون تغییر قوانین دوباره بررسی شود.`);
   else lines.push('هیچ استراتژی در هیچ تایم‌فریمی مزیت پایدار نشان نداد.');
   lines.push('نتیجه‌ی گذشته آینده را تضمین نمی‌کند.');
   show('');
@@ -390,7 +414,7 @@ async function runValidate(){
   if(scanning)return;
   if(!src){$('val').textContent='ابتدا صبر کنید تا چارت بارگیری شود.';return;}
   scanning=true;$('valBtn').disabled=true;$('scanBtn').disabled=true;
-  const out=[],show=x=>{$('val').textContent=(x?x+'\n\n':'')+out.join('\n');fitSoon();};
+  const out=[],show=x=>{$('val').textContent=(x?x+'\n\n':'')+out.join('\n');};
   const base=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT'];
   const fresh=['ADAUSDT','DOGEUSDT','LINKUSDT','AVAXUSDT','DOTUSDT'];
   const st=STRATS.regime,data={};
@@ -461,127 +485,3 @@ function startPolling(mySrc,myGen){
     if(Date.now()-lastWs<5000)return;
     try{
       const x=await mySrc.get(sym,tf,3);
-      if(myGen!==gen)return;
-      x.sort((a,b)=>a.time-b.time).forEach(push);
-      lastErr='';
-      stamp(x[x.length-1].close,mySrc.name+' (هر ۲ ثانیه)');
-    }catch(e){lastErr='دریافت قیمت ناموفق';render();}
-  },2000);
-}
-function startWS(myGen,idx){
-  const s=sym.toLowerCase();
-  const urls=[
-    `wss://stream.binance.com:9443/ws/${s}@kline_${tf}`,
-    `wss://stream.binance.com:443/ws/${s}@kline_${tf}`,
-    `wss://data-stream.binance.vision/ws/${s}@kline_${tf}`
-  ];
-  if(idx>=urls.length||myGen!==gen)return;
-  let sock;
-  try{sock=new WebSocket(urls[idx]);}catch(e){startWS(myGen,idx+1);return;}
-  ws=sock;let opened=false;
-  const next=()=>{if(myGen!==gen||ws!==sock)return;ws=null;if(!opened)startWS(myGen,idx+1);};
-  setTimeout(()=>{if(!opened&&ws===sock){try{sock.close();}catch(e){}next();}},4000);
-  sock.onopen=()=>{opened=true;};
-  sock.onmessage=e=>{
-    if(myGen!==gen)return;
-    const k=JSON.parse(e.data).k;
-    const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
-    lastWs=Date.now();push(c);stamp(c.close,'Binance (زنده)');
-  };
-  sock.onerror=next;sock.onclose=next;
-}
-
-async function load(){
-  stopLive();
-  const myGen=++gen;
-  mode='در حال بارگیری تاریخچه';lastErr='';lastBarTime=0;firstView=true;render();
-  setStats('در حال دریافت تاریخچه و اجرای بک‌تست...','#f0b429');
-  let d=null;
-  for(const s of SOURCES){
-    try{
-      const x=await history(s,sym,tf,CFG.history);
-      if(x&&x.length){d=x;src=s;break;}
-    }catch(e){lastErr=s.name+' ناموفق';}
-  }
-  if(myGen!==gen)return;
-  if(!d){mode='بدون داده';lastErr='هیچ منبعی جواب نداد. فیلترشکن را روشن/خاموش کنید';render();setStats('داده‌ای دریافت نشد.','#ef9a9a');return;}
-  D=d;H=[];
-  try{
-    const ht=HTFMAP[tf];
-    const need=Math.min(5000,Math.ceil(D.length*TFSEC[tf]/TFSEC[ht])+60);
-    H=await history(src,sym,ht,need);
-  }catch(e){H=[];}
-  if(myGen!==gen)return;
-  lastBarTime=D[D.length-1].time;
-  candles.setData(D.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-  vol.setData(D.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
-  analyze();
-  stamp(D[D.length-1].close,src.name+' (بارگیری شد)');
-  startPolling(src,myGen);
-  if(src.name==='Binance')startWS(myGen,0);
-}
-
-/* ---------- layout ---------- */
-function fit(){
-  if(!chart)return;
-  const w=Math.max(200,document.documentElement.clientWidth||360);
-  const used=$('bar').offsetHeight+$('d1').offsetHeight+$('d2').offsetHeight+$('d3').offsetHeight+$('foot').offsetHeight+110+12;
-  const h=Math.max(260,(window.innerHeight||600)-used);
-  $('chart').style.height=h+'px';
-  chart.resize(w,h);chart2.resize(w,110);
-}
-function fitSoon(){requestAnimationFrame(fit);setTimeout(fit,200);setTimeout(fit,800);}
-
-(async()=>{
-  render();
-  if(!(await loadLib())){mode='خطا';lastErr='کتابخانه‌ی چارت باز نشد';render();return;}
-  const base={
-    layout:{background:{color:'#0e1117'},textColor:'#c9d1d9'},
-    grid:{vertLines:{color:'#1b2029'},horzLines:{color:'#1b2029'}},
-    rightPriceScale:{borderColor:'#2a3140'}
-  };
-  chart=LightweightCharts.createChart($('chart'),{...base,width:document.documentElement.clientWidth||360,height:320,
-    timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5}});
-  chart2=LightweightCharts.createChart($('rsi'),{...base,width:document.documentElement.clientWidth||360,height:110,
-    timeScale:{visible:false,rightOffset:5}});
-  candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
-  vol=chart.addHistogramSeries({priceFormat:{type:'volume'},priceScaleId:''});
-  vol.priceScale().applyOptions({scaleMargins:{top:0.8,bottom:0}});
-  e21S=chart.addLineSeries({color:'#00bcd4',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  e50S=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  e200S=chart.addLineSeries({color:'#ff5252',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
-  dhS=chart.addLineSeries({color:'#26a69a',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  dlS=chart.addLineSeries({color:'#ef5350',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  bbU=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  bbM=chart.addLineSeries({color:'#ffb300',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  bbL=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
-  rsiS=chart2.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
-  [30,70].forEach(p=>rsiS.createPriceLine({price:p,color:'#6b7280',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
-
-  chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
-    if(!r||syncing)return;syncing=true;chart2.timeScale().setVisibleLogicalRange(r);syncing=false;
-  });
-  chart2.timeScale().subscribeVisibleLogicalRangeChange(r=>{
-    if(!r||syncing)return;syncing=true;chart.timeScale().setVisibleLogicalRange(r);syncing=false;
-  });
-
-  window.addEventListener('resize',fitSoon);
-  window.addEventListener('orientationchange',fitSoon);
-  window.addEventListener('pageshow',fitSoon);
-  ['d1','d2','d3'].forEach(id=>{if($(id))$(id).addEventListener('toggle',fitSoon);});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();if(!scanning)load();}});
-  if($('scanBtn'))$('scanBtn').onclick=runScan;
-  if($('valBtn'))$('valBtn').onclick=runValidate;
-
-  const tfBox=$('tfs');
-  TFS.forEach(t=>{
-    const b=document.createElement('button');
-    b.textContent=t;if(t===tf)b.className='on';
-    b.onclick=()=>{tf=t;[...tfBox.children].forEach(x=>x.className='');b.className='on';load();};
-    tfBox.appendChild(b);
-  });
-  $('sym').onchange=e=>{sym=e.target.value;load();};
-  if($('strat'))$('strat').onchange=e=>{strat=e.target.value;if(D.length)analyze();};
-  fitSoon();
-  load();
-})();
