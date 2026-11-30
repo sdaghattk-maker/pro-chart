@@ -6,32 +6,36 @@
 <title>Pro Chart</title>
 <style>
   html,body{margin:0;background:#0e1117;color:#c9d1d9;font-family:sans-serif}
-  #bar{display:flex;gap:6px;padding:6px;flex-wrap:wrap;align-items:center}
+  #bar{padding:6px}
+  .row{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}
   button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px}
+  select{max-width:48%}
   button.on{background:#26a69a;color:#000}
   #chart{width:100%;height:320px}
   #rsi{width:100%;height:110px}
-  #status{font-size:12px;color:#f0b429;direction:ltr;width:100%}
+  #status{font-size:12px;color:#f0b429;direction:ltr}
   details{border-top:1px solid #1b2029}
   summary{padding:9px 8px;font-size:13px;cursor:pointer;color:#9aa4b2;direction:rtl;text-align:right}
-  #stats,#scan,#help{font-size:12px;padding:4px 10px 10px;white-space:pre-wrap;direction:rtl;text-align:right;line-height:1.8}
-  #scanBox{padding:4px 10px;direction:rtl;text-align:right}
+  #stats,#scan,#val,#help{font-size:12px;padding:4px 10px 10px;white-space:pre-wrap;direction:rtl;text-align:right;line-height:1.8}
+  #scanBox{padding:4px 10px;direction:rtl;text-align:right;display:flex;gap:6px;flex-wrap:wrap}
   #foot{font-size:11px;padding:4px 8px;color:#6b7280}
 </style>
 </head>
 <body>
 <div id="bar">
-  <select id="sym">
-    <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
-    <option>BNBUSDT</option><option>XRPUSDT</option>
-  </select>
-  <select id="strat">
-    <option value="trend">پولبک روند (قبلی)</option>
-    <option value="donchian">شکست کانال + دنباله‌دار</option>
-    <option value="meanrev">بازگشت به میانگین</option>
-    <option value="regime">شکست کانال + فیلتر رژیم</option>
-  </select>
-  <span id="tfs"></span>
+  <div class="row">
+    <select id="sym">
+      <option>BTCUSDT</option><option>ETHUSDT</option><option>SOLUSDT</option>
+      <option>BNBUSDT</option><option>XRPUSDT</option>
+    </select>
+    <select id="strat">
+      <option value="trend">پولبک روند (قبلی)</option>
+      <option value="donchian">شکست کانال + دنباله‌دار</option>
+      <option value="meanrev">بازگشت به میانگین</option>
+      <option value="regime">شکست کانال + فیلتر رژیم</option>
+    </select>
+  </div>
+  <div class="row" id="tfs"></div>
   <div id="status"></div>
 </div>
 <div id="chart"></div>
@@ -43,9 +47,13 @@
 </details>
 
 <details id="d2">
-  <summary>🔎 اسکن چندنمادی (چند دقیقه طول می‌کشد)</summary>
-  <div id="scanBox"><button id="scanBtn">شروع اسکن (۵ نماد × ۳ تایم‌فریم × ۴ استراتژی)</button></div>
+  <summary>🔎 اسکن و اعتبارسنجی (چند دقیقه طول می‌کشد)</summary>
+  <div id="scanBox">
+    <button id="scanBtn">اسکن ۴ استراتژی</button>
+    <button id="valBtn">اعتبارسنجی شکست کانال + رژیم (۴ ساعته)</button>
+  </div>
   <div id="scan"></div>
+  <div id="val"></div>
 </details>
 
 <details id="d3">
@@ -61,6 +69,6 @@ L = سیگنال خرید، S = سیگنال فروش (روی کندل بسته�
 </details>
 
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
