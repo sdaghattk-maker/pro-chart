@@ -10,7 +10,7 @@
   button,select{background:#1b2029;color:#c9d1d9;border:1px solid #2a3140;padding:6px 10px;border-radius:6px}
   button.on{background:#26a69a;color:#000}
   #chart{width:100%;height:400px;position:relative}
-  #status{font-size:12px;color:#f0b429;direction:ltr}
+  #status{font-size:12px;color:#f0b429;direction:ltr;width:100%}
   #foot{font-size:11px;padding:4px 8px;color:#6b7280}
 </style>
 </head>
@@ -21,17 +21,25 @@
     <option>BNBUSDT</option><option>XRPUSDT</option>
   </select>
   <span id="tfs"></span>
-  <span id="status"></span>
+  <div id="status"></div>
 </div>
 <div id="chart"></div>
 <div id="foot">Charts by <a style="color:#6b7280" href="https://www.tradingview.com/">TradingView Lightweight Charts</a></div>
 
 <script>
 const $=id=>document.getElementById(id);
-const msg=t=>$('status').textContent=t;
+let mode='-',lastPrice='-',lastTime='-',lastErr='',count=0;
+function render(){
+  $('status').textContent=`${mode} | ${count} candles | ${lastPrice} | upd ${lastTime}`+(lastErr?` | err: ${lastErr}`:'');
+}
+function stamp(price,m){
+  lastPrice=price;mode=m;
+  lastTime=new Date().toLocaleTimeString('en-GB');
+  render();
+}
 window.addEventListener('error',e=>{
   if(e.message&&e.message.indexOf('ResizeObserver')>-1){e.stopImmediatePropagation();return;}
-  msg('JS ERROR: '+e.message+' line '+e.lineno);
+  lastErr='JS '+e.message+' L'+e.lineno;render();
 });
 
 const LIBS=[
@@ -54,7 +62,7 @@ async function loadLib(){
 }
 
 const TFS=['1m','5m','15m','1h','4h','1d'];
-let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,count=0;
+let sym='BTCUSDT',tf='5m',src=null,ws=null,timer=null,gen=0,lastWs=0;
 let chart,candles,vol,e21,e200;
 
 function fit(){
@@ -81,28 +89,29 @@ function ema(arr,p){
   return out;
 }
 const volColor=(o,c)=>c>=o?'#26a69a66':'#ef535066';
-const status=(label,price)=>msg(label+' | '+count+' candles | '+price);
 
+async function getJson(url){
+  const sep=url.indexOf('?')>-1?'&':'?';
+  const r=await fetch(url+sep+'_='+Date.now(),{cache:'no-store'});
+  return r.json();
+}
 async function bin(base,s,t,n){
-  const r=await fetch(`${base}/api/v3/klines?symbol=${s}&interval=${t}&limit=${n}`);
-  const rows=await r.json();
+  const rows=await getJson(`${base}/api/v3/klines?symbol=${s}&interval=${t}&limit=${n}`);
   if(!Array.isArray(rows))throw new Error('bad');
   return rows.map(x=>({time:Math.floor(x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]}));
 }
 const SOURCES=[
-  {name:'Binance',ws:true,get:(s,t,n)=>bin('https://api.binance.com',s,t,n)},
-  {name:'Binance-Data',ws:false,get:(s,t,n)=>bin('https://data-api.binance.vision',s,t,n)},
-  {name:'Bybit',ws:false,get:async(s,t,n)=>{
+  {name:'Binance',get:(s,t,n)=>bin('https://api.binance.com',s,t,n)},
+  {name:'Binance-Data',get:(s,t,n)=>bin('https://data-api.binance.vision',s,t,n)},
+  {name:'Bybit',get:async(s,t,n)=>{
     const m={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
-    const r=await fetch(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${s}&interval=${m[t]}&limit=${n}`);
-    const j=await r.json();
+    const j=await getJson(`https://api.bybit.com/v5/market/kline?category=spot&symbol=${s}&interval=${m[t]}&limit=${n}`);
     if(!j.result||!j.result.list)throw new Error('bad');
     return j.result.list.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
   }},
-  {name:'OKX',ws:false,get:async(s,t,n)=>{
+  {name:'OKX',get:async(s,t,n)=>{
     const m={'1m':'1m','5m':'5m','15m':'15m','1h':'1H','4h':'4H','1d':'1D'};
-    const r=await fetch(`https://www.okx.com/api/v5/market/candles?instId=${s.replace('USDT','-USDT')}&bar=${m[t]}&limit=${Math.min(n,300)}`);
-    const j=await r.json();
+    const j=await getJson(`https://www.okx.com/api/v5/market/candles?instId=${s.replace('USDT','-USDT')}&bar=${m[t]}&limit=${Math.min(n,300)}`);
     if(!j.data)throw new Error('bad');
     return j.data.map(x=>({time:Math.floor(+x[0]/1000),open:+x[1],high:+x[2],low:+x[3],close:+x[4],volume:+x[5]})).reverse();
   }}
@@ -113,46 +122,68 @@ function push(c){
   vol.update({time:c.time,value:c.volume,color:volColor(c.open,c.close)});
 }
 function stopLive(){
-  if(ws){ws.onclose=null;ws.onerror=null;ws.close();ws=null;}
+  if(ws){ws.onopen=null;ws.onmessage=null;ws.onclose=null;ws.onerror=null;try{ws.close();}catch(e){}ws=null;}
   if(timer){clearInterval(timer);timer=null;}
 }
+
 function startPolling(mySrc,myGen){
-  if(timer)return;
   timer=setInterval(async()=>{
     if(myGen!==gen)return;
+    if(Date.now()-lastWs<5000)return;
     try{
       const x=await mySrc.get(sym,tf,3);
+      if(myGen!==gen)return;
       x.forEach(push);
-      status(mySrc.name,x[x.length-1].close);
-    }catch(e){}
-  },3000);
+      lastErr='';
+      stamp(x[x.length-1].close,mySrc.name+' poll 2s');
+    }catch(e){lastErr='poll '+(e&&e.message?e.message:'fail');render();}
+  },2000);
 }
-function startWS(myGen){
-  ws=new WebSocket(`wss://stream.binance.com:9443/ws/${sym.toLowerCase()}@kline_${tf}`);
-  ws.onmessage=e=>{
+
+function startWS(myGen,idx){
+  const s=sym.toLowerCase();
+  const urls=[
+    `wss://stream.binance.com:9443/ws/${s}@kline_${tf}`,
+    `wss://stream.binance.com:443/ws/${s}@kline_${tf}`,
+    `wss://data-stream.binance.vision/ws/${s}@kline_${tf}`
+  ];
+  if(idx>=urls.length||myGen!==gen)return;
+  let sock;
+  try{sock=new WebSocket(urls[idx]);}catch(e){startWS(myGen,idx+1);return;}
+  ws=sock;
+  let opened=false;
+  const next=()=>{
+    if(myGen!==gen||ws!==sock)return;
+    ws=null;
+    if(!opened)startWS(myGen,idx+1);
+  };
+  setTimeout(()=>{if(!opened&&ws===sock){try{sock.close();}catch(e){}next();}},4000);
+  sock.onopen=()=>{opened=true;};
+  sock.onmessage=e=>{
     if(myGen!==gen)return;
     const k=JSON.parse(e.data).k;
     const c={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c,volume:+k.v};
+    lastWs=Date.now();
     push(c);
-    status('Binance live',c.close);
+    stamp(c.close,'Binance ws live');
   };
-  ws.onerror=()=>{ if(myGen===gen)startPolling(src,myGen); };
-  ws.onclose=()=>{ if(myGen===gen)startPolling(src,myGen); };
+  sock.onerror=next;
+  sock.onclose=next;
 }
 
 async function load(){
   stopLive();
   const myGen=++gen;
-  msg('Loading...');
+  mode='Loading';lastErr='';render();
   let d=null;
   for(const s of SOURCES){
     try{
       const x=await s.get(sym,tf,1000);
       if(x&&x.length){d=x;src=s;break;}
-    }catch(e){}
+    }catch(e){lastErr=s.name+' '+(e&&e.message?e.message:'fail');}
   }
   if(myGen!==gen)return;
-  if(!d){msg('No data source responded. Try VPN on/off');return;}
+  if(!d){mode='No data';lastErr='No source responded. Try VPN on/off';render();return;}
   count=d.length;
   candles.setData(d.map(({time,open,high,low,close})=>({time,open,high,low,close})));
   vol.setData(d.map(x=>({time:x.time,value:x.volume,color:volColor(x.open,x.close)})));
@@ -161,12 +192,13 @@ async function load(){
   e21.setData(line(ema(closes,21)));
   e200.setData(line(ema(closes,200)));
   fitSoon();
-  status(src.name,d[d.length-1].close);
-  if(src.ws)startWS(myGen);else startPolling(src,myGen);
+  stamp(d[d.length-1].close,src.name+' loaded');
+  startPolling(src,myGen);
+  if(src.name==='Binance')startWS(myGen,0);
 }
 
 (async()=>{
-  if(!(await loadLib())){msg('Chart library failed to load. Check internet/VPN');return;}
+  if(!(await loadLib())){mode='Error';lastErr='Chart library failed to load';render();return;}
   chart=LightweightCharts.createChart($('chart'),{
     width:document.documentElement.clientWidth||360,
     height:400,
@@ -184,7 +216,7 @@ async function load(){
   window.addEventListener('resize',fitSoon);
   window.addEventListener('orientationchange',fitSoon);
   window.addEventListener('pageshow',fitSoon);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)fitSoon();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fitSoon();load();}});
   if(window.visualViewport)window.visualViewport.addEventListener('resize',fitSoon);
 
   const tfBox=$('tfs');
