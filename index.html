@@ -29,7 +29,10 @@
 <script>
 const $=id=>document.getElementById(id);
 const msg=t=>$('status').textContent=t;
-window.onerror=(m,u,l)=>msg('JS ERROR: '+m+' line '+l);
+window.addEventListener('error',e=>{
+  if(e.message&&e.message.indexOf('ResizeObserver')>-1){e.stopImmediatePropagation();return;}
+  msg('JS ERROR: '+e.message+' line '+e.lineno);
+});
 
 const LIBS=[
   'https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js',
@@ -63,7 +66,10 @@ function fit(){
   chart.resize(w,h);
   chart.timeScale().fitContent();
 }
-function fitSoon(){fit();setTimeout(fit,200);setTimeout(fit,800);setTimeout(fit,2000);}
+function fitSoon(){
+  requestAnimationFrame(fit);
+  setTimeout(fit,200);setTimeout(fit,800);setTimeout(fit,2000);
+}
 
 function ema(arr,p){
   const k=2/(p+1),out=[];let prev=null;
@@ -178,7 +184,6 @@ async function load(){
   window.addEventListener('pageshow',fitSoon);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)fitSoon();});
   if(window.visualViewport)window.visualViewport.addEventListener('resize',fitSoon);
-  if(window.ResizeObserver)new ResizeObserver(()=>fit()).observe(document.body);
 
   const tfBox=$('tfs');
   TFS.forEach(t=>{
