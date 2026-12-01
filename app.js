@@ -1,4 +1,4 @@
-const VER='v18';
+const VER='v19';
 const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:20000,minTrades:30,minPF:1.2,don:40,regAdx:25,kn:{k:8,lb:2000,h:4,thr:1,kh:8,ka:8,kwin:60}};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
@@ -240,13 +240,97 @@ function ensureKnn(X,S){
   knnSignals(X,S);
 }
 
+/* ---------- Turtle ---------- */
+function exr(X,S,p){
+  if(!S.exc)S.exc={};
+  if(S.exc[p])return S.exc[p];
+  const n=X.length,hi=new Array(n).fill(NaN),lo=new Array(n).fill(NaN);
+  for(let i=p;i<n;i++){
+    let h=-Infinity,l=Infinity;
+    for(let k=i-p;k<i;k++){if(X[k].high>h)h=X[k].high;if(X[k].low<l)l=X[k].low;}
+    hi[i]=h;lo[i]=l;
+  }
+  S.exc[p]={hi,lo};
+  return S.exc[p];
+}
+function turtleRun(X,S,i,d,st,pyr,nClosed){
+  const N=S.N20[i-1];
+  const ex=exr(X,S,st.exitP),ent=exr(X,S,st.entryP);
+  const lvl=d>0?ent.hi[i]:ent.lo[i];
+  const e0=d>0?Math.max(X[i].open,lvl):Math.min(X[i].open,lvl);
+  const sd=2*N;
+  const units=[e0*(1+d*CFG.slip)];
+  let last=e0,stop=e0-d*sd;
+  const fin=(j,x)=>{
+    const xp=x*(1-d*CFG.slip);let R=0;
+    units.forEach(u=>{R+=(d*(xp-u)/u-2*CFG.fee)/(sd/u);});
+    return {j,R,n:units.length};
+  };
+  for(let j=i+1;j<nClosed;j++){
+    const b=X[j];
+    const ch=d>0?ex.lo[j]:ex.hi[j];
+    const lv=isNaN(ch)?stop:(d>0?Math.max(stop,ch):Math.min(stop,ch));
+    if(d>0?b.low<=lv:b.high>=lv){
+      return fin(j,d>0?Math.min(b.open,lv):Math.max(b.open,lv));
+    }
+    if(pyr){
+      let added=false;
+      while(units.length<4){
+        const nx=last+d*0.5*N;
+        if(d>0?b.high>=nx:b.low<=nx){
+          const px=d>0?Math.max(b.open,nx):Math.min(b.open,nx);
+          units.push(px*(1+d*CFG.slip));
+          last=px;stop=px-d*sd;added=true;
+        }else break;
+      }
+      if(added&&(d>0?b.low<=stop:b.high>=stop))return fin(j,stop);
+    }
+  }
+  return null;
+}
+function backtestTurtle(X,S,nClosed,st){
+  const T=[],ent=exr(X,S,st.entryP),big=st.failP?exr(X,S,st.failP):null;
+  let i=Math.max(210,(st.failP||0)+2),lastWin=false;
+  while(i<nClosed-1){
+    if(!(S.N20[i-1]>0)){i++;continue;}
+    const b=X[i];
+    let d=0;
+    if(b.high>ent.hi[i])d=1;
+    else if(b.low<ent.lo[i])d=-1;
+    if(!d){i++;continue;}
+    let take=true;
+    if(st.skipWin&&lastWin){
+      take=false;
+      if(big){
+        const f=d>0?b.high>big.hi[i]:b.low<big.lo[i];
+        if(f)take=true;
+      }
+    }
+    const r=turtleRun(X,S,i,d,st,take,nClosed);
+    if(!r)break;
+    lastWin=r.R>0;
+    if(take)T.push({i,j:r.j,d,R:r.R});
+    i=r.j+1;
+  }
+  return T;
+}
+const mkSigT=p=>(X,i,S)=>{
+  const e=exr(X,S,p);
+  if(i<p+1||isNaN(e.hi[i]))return 0;
+  if(X[i].high>e.hi[i])return 1;
+  if(X[i].low<e.lo[i])return -1;
+  return 0;
+};
+const sigT1=mkSigT(20),sigT2=mkSigT(55);
+
 /* ---------- strategies ---------- */
 function mkS(X,Hx,tfx,key){
   const n=X.length,C=X.map(x=>x.close),S={};
-  S.cacheKey=key||null;S.knn=null;S.kEntry=null;S.kernel=null;
+  S.cacheKey=key||null;S.knn=null;S.kEntry=null;S.kernel=null;S.exc=null;
   S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
   S.rsi=rsiCalc(C,14);
   const A=adxCalc(X,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
+  S.N20=rma(A.tr,20);
   S.va=smaArr(X.map(x=>x.volume),20);
   S.atrMa=smaArr(S.atr.map(v=>isNaN(v)?0:v),50);
   S.sma20=smaArr(C,20);
@@ -385,7 +469,9 @@ const STRATS={
   regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'},
   vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'},
   icsd:{name:'فیبوناچی SD (سطح ۲.۵-)',sig:sigICT,limit:true,slM:1,maxBars:48,desc:'ورود لیمیت خلاف جهت پای آخر در ۲.۵ برابر طول پا بیرون از انتهایش، حد ضرر سطح ۳، هدف سطح ۱، فقط اولین برخورد'},
-  knn:{name:'kNN لورنتسی (یادگیری ماشین)',sig:sigKNN,needKnn:true,slM:1.5,maxBars:4,desc:'۵ ویژگی (RSI14، WaveTrend، CCI، ADX20، RSI9). ۸ همسایه از ۲۰۰۰ کندل گذشته با فاصله‌ی لورنتسی، رأی جهت ۴ کندل بعد. فیلتر نوسان و ADX و کرنل Nadaraya-Watson. ورود هنگام تغییر وضعیت، خروج بعد از ۴ کندل یا حد ضرر ۱.۵×ATR'}
+  knn:{name:'kNN لورنتسی (یادگیری ماشین)',sig:sigKNN,needKnn:true,slM:1.5,maxBars:4,desc:'۵ ویژگی (RSI14، WaveTrend، CCI، ADX20، RSI9). ۸ همسایه از ۲۰۰۰ کندل گذشته با فاصله‌ی لورنتسی، رأی جهت ۴ کندل بعد. فیلتر نوسان و ADX و کرنل Nadaraya-Watson. ورود هنگام تغییر وضعیت، خروج بعد از ۴ کندل یا حد ضرر ۱.۵×ATR'},
+  turtle1:{name:'Turtle سیستم ۱ (۲۰/۱۰) کامل',sig:sigT1,turtle:true,entryP:20,exitP:10,failP:55,skipWin:true,slM:2,maxBars:0,desc:'ورود با شکست ۲۰ کندل، خروج با شکست ۱۰ کندل مقابل، حد ضرر ۲N، افزودن واحد هر ۰.۵N تا ۴ واحد. بعد از یک شکست سودده، شکست بعدی رد می‌شود مگر کانال ۵۵ هم بشکند. R جمع همه‌ی واحدهاست'},
+  turtle2:{name:'Turtle سیستم ۲ (۵۵/۲۰) کامل',sig:sigT2,turtle:true,entryP:55,exitP:20,failP:0,skipWin:false,slM:2,maxBars:0,desc:'ورود با شکست ۵۵ کندل، خروج با شکست ۲۰ کندل مقابل، حد ضرر ۲N، افزودن واحد هر ۰.۵N تا ۴ واحد. R جمع همه‌ی واحدهاست'}
 };
 
 function backtestLimit(X,S,nClosed,st){
@@ -414,6 +500,7 @@ function backtestLimit(X,S,nClosed,st){
 }
 function backtest(X,S,nClosed,st){
   if(st.limit)return backtestLimit(X,S,nClosed,st);
+  if(st.turtle)return backtestTurtle(X,S,nClosed,st);
   if(st.needKnn)ensureKnn(X,S);
   const T=[];let i=210;
   while(i<nClosed-2){
@@ -476,15 +563,18 @@ function applyOverlays(S){
   const line=a=>a.map((v,i)=>isFinite(v)?{time:D[i].time,value:v}:null).filter(Boolean);
   const bb=k=>S.sma20.map((m,i)=>m+k*S.sd20[i]);
   const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev',isV=strat==='vwapsd',isK=strat==='knn';
+  const isU=strat==='turtle1'||strat==='turtle2';
   if(isK)ensureKnn(D,S);
+  let eh=null,xx=null;
+  if(isU){const st=STRATS[strat];eh=exr(D,S,st.entryP);xx=exr(D,S,st.exitP);}
   e21S.setData(isT?line(S.e21):[]);
   e50S.setData(isT?line(S.e50):[]);
   e200S.setData(isT||isD?line(S.e200):[]);
-  dhS.setData(isD?line(S.dh):[]);
-  dlS.setData(isD?line(S.dl):[]);
-  bbU.setData(isM?line(bb(2)):isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):[]);
-  bbM.setData(isM?line(S.sma20):isV?line(S.vw):isK?line(S.kernel):[]);
-  bbL.setData(isM?line(bb(-2)):isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):[]);
+  dhS.setData(isD?line(S.dh):(isU?line(eh.hi):[]));
+  dlS.setData(isD?line(S.dl):(isU?line(eh.lo):[]));
+  bbU.setData(isM?line(bb(2)):(isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):(isU?line(xx.hi):[])));
+  bbM.setData(isM?line(S.sma20):(isV?line(S.vw):(isK?line(S.kernel):[])));
+  bbL.setData(isM?line(bb(-2)):(isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):(isU?line(xx.lo):[])));
   if(isK){
     knnS.setData(D.map((x,i)=>isNaN(S.knn[i])?{time:x.time}:{time:x.time,value:S.knn[i],color:S.knn[i]>=0?'#26a69acc':'#ef5350cc'}));
   }else knnS.setData([]);
@@ -522,6 +612,10 @@ function analyzeInner(){
   txt+=`فیلتر روند تایم بالاتر: ${S.htfOn?'در دسترس ('+HTFMAP[tf]+')':'داده نیست'} | کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ هر طرف\n`;
   if(strat==='vwapsd'&&!S.vwOk)txt+='توجه: این استراتژی روی این تایم‌فریم غیرفعال است. ۱۵ دقیقه یا ۱ ساعته را انتخاب کنید.\n';
   if(strat==='knn')txt+=`امتیاز kNN آخرین کندل بسته: ${S.knn[nClosed-1]} (از ±${CFG.kn.k}) | آستانه‌ی رأی ${CFG.kn.thr}\n`;
+  if(st.turtle){
+    const nv=S.N20[nClosed-1];
+    if(nv>0)txt+=`N (میانگین ۲۰ کندلی دامنه): ${nv.toFixed(2)} | حد ضرر اولیه ۲N برابر ${(2*nv).toFixed(2)}\n`;
+  }
   txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
@@ -538,6 +632,7 @@ function analyzeInner(){
         txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
         if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
         else if(st.mid)txt+=` | هدف ${S[st.midKey||'sma20'][last].toFixed(2)}`;
+        else if(st.turtle)txt+=` | خروج با شکست کانال ${st.exitP} کندل یا حد ضرر ۲N`;
         else if(st.trail)txt+=' | خروج با حد ضرر دنباله‌دار';
         else txt+=` | خروج بعد از ${st.maxBars} کندل`;
       }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
@@ -584,7 +679,7 @@ async function runScan(){
     for(const s of SCAN_SYMS){
       if(cancelScan)break;
       step++;
-      show(`در حال اسکن ${step} از ${total}: ${s} ${t} ... (kNN چند ثانیه طول می‌کشد)`);
+      show(`در حال اسکن ${step} از ${total}: ${s} ${t} ... (چند ثانیه طول می‌کشد)`);
       await new Promise(r=>setTimeout(r,30));
       try{
         const X=await history(src,s,t,SCAN_TFS[t]);
