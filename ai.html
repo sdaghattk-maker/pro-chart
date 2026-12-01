@@ -91,7 +91,10 @@ const PV={
 let cfg={prov:'gemini',keys:{},models:{}};
 try{const s=JSON.parse(localStorage.getItem('ai_cfg')||'null');if(s&&s.keys){cfg=s;$('remember').checked=true}}catch(e){}
 let prev=cfg.prov;
-function fillSel(){const p=$('prov').value,L=PV[p].models;
+const st=t=>$('st').textContent=t;
+const cleanKey=()=>$('key').value.replace(/[\s\u200b-\u200f\u202a-\u202e]/g,'');
+const BADKEY='کلید فقط باید حروف انگلیسی/عدد باشد؛ در کادر کلید متن فارسی یا کاراکتر غیرمجاز است. کادر را پاک کنید و کلید همین ارائه‌دهنده را دوباره paste کنید.';
+function fillSel(){const L=PV[$('prov').value].models;
  $('msel').innerHTML='<option value="">— انتخاب مدل —</option>'+L.map(m=>`<option>${m.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</option>`).join('')}
 function fillProv(){const p=$('prov').value;
  $('key').value=cfg.keys[p]||'';$('key').placeholder=PV[p].ph;
@@ -104,7 +107,8 @@ $('prov').onchange=()=>{cfg.keys[prev]=$('key').value.trim();cfg.models[prev]=$(
 $('msel').onchange=()=>{if($('msel').value)$('model').value=$('msel').value};
 
 async function loadModels(){
- const p=$('prov').value,key=$('key').value.trim();let ids=[];
+ const p=$('prov').value,key=cleanKey();let ids=[];
+ if(key&&/[^\x21-\x7E]/.test(key)){st(BADKEY);return}
  try{st('دریافت لیست مدل‌ها...');
   if(p=='openrouter'){
    const j=await(await fetch('https://openrouter.ai/api/v1/models?input_modalities=image')).json();
@@ -127,7 +131,6 @@ async function loadModels(){
  }catch(e){st('خطا در دریافت لیست: '+e.message)}}
 
 let chart=null,cs=null,lines=[],D=null,loadedKey='',pr=2;
-const st=t=>$('st').textContent=t;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fp=x=>Number.isFinite(x)?(x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toFixed(6)):'-';
 function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
@@ -216,8 +219,9 @@ async function post(url,headers,body){
  return j}
 
 async function callAI(prompt,img){
- const p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim();
+ const p=$('prov').value,key=cleanKey(),model=$('model').value.trim();
  if(!key)throw new Error('کلید API را وارد کنید');if(!model)throw new Error('مدل را انتخاب کنید');
+ if(/[^\x21-\x7E]/.test(key))throw new Error(BADKEY);
  const dataUrl=`data:${img.mime};base64,${img.b64}`;
  if(p=='gemini'){
   if($('api').value=='interactions'){
@@ -241,7 +245,7 @@ function parseSignal(t){
  if(!s){const a=t.lastIndexOf('{"signal"');if(a>=0)s=t.slice(a,t.indexOf('}',a)+1)}
  if(!s)return null;try{return JSON.parse(s)}catch(e){return null}}
 
-function clearLines(){if(cs)lines.forEach(l=>{try{cs.removePriceLine(l)}catch(e){}});lines=[]}
+function clearLines(){if(cs){lines.forEach(l=>{try{cs.removePriceLine(l)}catch(e){}});cs.setMarkers([])}lines=[]}
 function addLine(p,col,title,style){if(Number.isFinite(p))lines.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}))}
 const nums=a=>(Array.isArray(a)?a:[]).map(Number).filter(x=>Number.isFinite(x)&&x>0);
 
@@ -255,7 +259,9 @@ function render(s,alg,text){
  if(sig!='buy'&&sig!='sell')sig='none';
  if(sig!='none'){const buy=sig=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
   if(!ok){warn='⚠ سطوح ورود/حد ضرر/هدف با جهت سیگنال نمی‌خواند؛ رسم نشد. سیگنال را معتبر ندانید.';sig='none'}}
- if(sig!='none'){addLine(e,'#c9d1d9','ورود',1);addLine(sl,'#ef5350','حد ضرر',0);addLine(t1,'#26a69a','هدف۱',0);addLine(t2,'#26a69a','هدف۲',2)}
+ if(sig!='none'){
+  addLine(e,'#c9d1d9','ورود',1);addLine(sl,'#ef5350','حد ضرر',0);addLine(t1,'#26a69a','هدف۱',0);addLine(t2,'#26a69a','هدف۲',2);
+  cs.setMarkers([{time:D.t[D.t.length-1],position:sig=='buy'?'belowBar':'aboveBar',color:sig=='buy'?'#26a69a':'#ef5350',shape:sig=='buy'?'arrowUp':'arrowDown',text:sig=='buy'?'BUY':'SELL'}])}
  const cls=sig=='buy'?'buy':sig=='sell'?'sell':'none',title=sig=='buy'?'🟢 خرید (BUY)':sig=='sell'?'🔴 فروش (SELL)':'⚪ بدون معامله';
  const CF={low:'کم',medium:'متوسط',high:'زیاد'},TR={up:'صعودی',down:'نزولی',range:'رنج'};
  let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)} · ${esc($('prov').value)}</span></div><div class="cb">`;
