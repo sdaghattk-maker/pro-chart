@@ -33,18 +33,29 @@ button.s{background:#30363d}
 <details open><summary>تنظیمات</summary>
 <div class="g">
  <label>نماد<input id="sym" value="BTCUSDT"></label>
- <label>تایم‌فریم<select id="tf"><option>15m</option><option>30m</option><option>1h</option><option>2h</option><option selected>4h</option><option>6h</option><option>12h</option><option>1d</option></select></label>
+ <label>تایم‌فریم<select id="tf">
+  <option>1m</option><option>3m</option><option>5m</option><option>15m</option><option>30m</option>
+  <option>1h</option><option>2h</option><option selected>4h</option><option>6h</option><option>8h</option><option>12h</option>
+  <option>1d</option><option>3d</option><option>1w</option><option>1M</option></select></label>
  <label>کل کندل‌های چارت (حداکثر ۲۰۰۰۰)<input id="total" type="number" value="20000"></label>
  <label>کندل ارسالی به AI<input id="aiN" type="number" value="150"></label>
  <label>ارسال کندل‌ها به‌صورت عددی<input id="sendNum" type="checkbox" checked></label>
  <label>سرمایه (برای محاسبه‌ی حجم)<input id="cap" type="number" value="1000"></label>
  <label>ریسک هر معامله ٪<input id="risk" type="number" step="0.1" value="0.5"></label>
- <label>مدل Gemini<input id="model" value="gemini-2.5-flash"></label>
- <label>نوع API<select id="api"><option value="interactions">Interactions (جدید)</option><option value="generate">generateContent (قدیمی)</option></select></label>
- <label>کلید API (فقط Gemini)<input id="key" type="password" placeholder="AIza..." autocomplete="off"></label>
- <label>ذخیره‌ی کلید در این مرورگر<input id="remember" type="checkbox"></label>
+</div>
+<div class="g">
+ <label>ارائه‌دهنده<select id="prov">
+  <option value="gemini">Gemini (Google)</option><option value="groq">Groq</option>
+  <option value="openrouter">OpenRouter</option><option value="claude">Claude (Anthropic)</option></select></label>
+ <label>کلید API همین ارائه‌دهنده<input id="key" type="password" autocomplete="off"></label>
+ <label>مدل (از لیست یا تایپ)<input id="model"></label>
+ <label>لیست مدل‌ها<select id="msel"><option value="">— ابتدا «دریافت لیست» —</option></select></label>
+ <label id="freeBox">فقط مدل‌های رایگان (OpenRouter)<input id="free" type="checkbox" checked></label>
+ <label id="gBox">نوع API (Gemini)<select id="api"><option value="interactions">Interactions (جدید)</option><option value="generate">generateContent (قدیمی)</option></select></label>
+ <label>ذخیره‌ی کلیدها در این مرورگر<input id="remember" type="checkbox"></label>
  <label>یا عکس خودتان<input id="file" type="file" accept="image/*"></label>
 </div>
+<button id="bModels" class="s">دریافت لیست مدل‌ها</button>
 <label>پرامپت (قابل ویرایش)<textarea id="prompt"></textarea></label>
 <button id="bLoad" class="s">۱) دریافت چارت</button>
 <button id="bGo">۲) تحلیل با هوش مصنوعی</button>
@@ -71,7 +82,49 @@ ${F}json
 ${F}
 signal فقط buy یا sell یا none؛ confidence فقط low یا medium یا high؛ trend فقط up یا down یا range.`;
 $('prompt').value=DEF_PROMPT;
-try{const k=localStorage.getItem('ai_key');if(k){$('key').value=k;$('remember').checked=true}}catch(e){}
+
+const PV={
+ gemini:{ph:'AIza...',models:['gemini-2.5-flash']},
+ groq:{ph:'gsk_...',models:['qwen/qwen3.8-27b','meta-models/muse-spark-open']},
+ openrouter:{ph:'sk-or-...',models:['openrouter/free','nvidia/nemotron-3.5-super-vl:free','google/gemma-4-31b-it:free']},
+ claude:{ph:'sk-ant-...',models:[]}};
+let cfg={prov:'gemini',keys:{},models:{}};
+try{const s=JSON.parse(localStorage.getItem('ai_cfg')||'null');if(s&&s.keys){cfg=s;$('remember').checked=true}}catch(e){}
+let prev=cfg.prov;
+function fillSel(){const p=$('prov').value,L=PV[p].models;
+ $('msel').innerHTML='<option value="">— انتخاب مدل —</option>'+L.map(m=>`<option>${m.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</option>`).join('')}
+function fillProv(){const p=$('prov').value;
+ $('key').value=cfg.keys[p]||'';$('key').placeholder=PV[p].ph;
+ $('model').value=cfg.models[p]||PV[p].models[0]||'';
+ $('freeBox').style.display=p=='openrouter'?'':'none';$('gBox').style.display=p=='gemini'?'':'none';fillSel()}
+function grab(){const p=$('prov').value;cfg.prov=p;cfg.keys[p]=$('key').value.trim();cfg.models[p]=$('model').value.trim()}
+function persist(){grab();try{if($('remember').checked)localStorage.setItem('ai_cfg',JSON.stringify(cfg));else localStorage.removeItem('ai_cfg')}catch(e){}}
+$('prov').value=cfg.prov;fillProv();
+$('prov').onchange=()=>{cfg.keys[prev]=$('key').value.trim();cfg.models[prev]=$('model').value.trim();prev=$('prov').value;fillProv()};
+$('msel').onchange=()=>{if($('msel').value)$('model').value=$('msel').value};
+
+async function loadModels(){
+ const p=$('prov').value,key=$('key').value.trim();let ids=[];
+ try{st('دریافت لیست مدل‌ها...');
+  if(p=='openrouter'){
+   const j=await(await fetch('https://openrouter.ai/api/v1/models?input_modalities=image')).json();
+   ids=j.data.filter(m=>!$('free').checked||(m.pricing&&+m.pricing.prompt===0&&+m.pricing.completion===0)).map(m=>m.id);
+  }else{
+   if(!key)throw new Error('ابتدا کلید همین ارائه‌دهنده را وارد کنید');
+   let r;
+   if(p=='gemini'){r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':key}});
+    const j=await r.json();if(!r.ok)throw new Error(r.status+' '+((j.error&&j.error.message)||''));
+    ids=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''))}
+   if(p=='groq'){r=await fetch('https://api.groq.com/openai/v1/models',{headers:{Authorization:'Bearer '+key}});
+    const j=await r.json();if(!r.ok)throw new Error(r.status+' '+((j.error&&j.error.message)||''));
+    ids=j.data.map(m=>m.id).filter(id=>!/whisper|tts|guard|orpheus|embed|safeguard/i.test(id))}
+   if(p=='claude'){r=await fetch('https://api.anthropic.com/v1/models?limit=100',{headers:{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'}});
+    const j=await r.json();if(!r.ok)throw new Error(r.status+' '+((j.error&&j.error.message)||''));
+    ids=j.data.map(m=>m.id)}
+  }
+  if(!ids.length)throw new Error('مدلی پیدا نشد');
+  ids.sort();PV[p].models=ids;fillSel();st(`${ids.length} مدل دریافت شد. از «لیست مدل‌ها» انتخاب کنید. (برای تحلیل چارت باید مدل ورودی تصویر داشته باشد)`);
+ }catch(e){st('خطا در دریافت لیست: '+e.message)}}
 
 let chart=null,cs=null,lines=[],D=null,loadedKey='',pr=2;
 const st=t=>$('st').textContent=t;
@@ -98,7 +151,7 @@ async function loadChart(force){
  const key=sym+'|'+tf+'|'+total;
  if(!force&&D&&loadedKey==key&&chart){showRecent();return true}
  const K=await klinesAll(sym,tf,total);
- if(!K||K.length<300){st('داده دریافت نشد (نماد یا اینترنت).');return false}
+ if(!K||K.length<300){st('داده دریافت نشد (نماد یا اینترنت، یا تاریخچه‌ی این تایم‌فریم کم است).');return false}
  const c=K.map(k=>+k[4]);
  D={sym,tf,t:K.map(k=>Math.floor(k[0]/1000)),ms:K.map(k=>k[0]),o:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c,v:K.map(k=>+k[5]),e50:ema(c,50),e200:ema(c,200)};
  loadedKey=key;const n=c.length,last=c[n-1];pr=last<0.1?6:last<10?4:2;
@@ -130,7 +183,7 @@ function algoLevels(){
  return{support:pick(sup),resistance:pick(res)}}
 
 function buildCtx(alg){
- const n=D.c.length,N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=D.tf!='1d';
+ const n=D.c.length,N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf);
  let t=`\n\nاطلاعات چارت: نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل نمایش‌داده‌شده ${N} | آخرین قیمت بسته‌شده ${D.c[n-1]} | EMA50 فعلی ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 فعلی ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atr14(D.h,D.l,D.c).toFixed(pr)}.`;
  t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
  if($('sendNum').checked){const rows=[];
@@ -149,25 +202,39 @@ async function getImage(){
 function collectText(o,out){if(o==null||typeof o=='string')return;
  if(Array.isArray(o)){o.forEach(x=>collectText(x,out));return}
  for(const k in o){if(k=='text'&&typeof o[k]=='string')out.push(o[k]);else collectText(o[k],out)}}
-function extract(j){if(typeof j.output_text=='string')return j.output_text;
+function extractGemini(j){if(typeof j.output_text=='string')return j.output_text;
  const out=[];collectText(j,out);return out.length?out.join('\n'):JSON.stringify(j,null,1)}
-async function callAI(prompt,img){
- const key=$('key').value.trim(),model=$('model').value.trim();
- if(!key)throw new Error('کلید API را وارد کنید');
- let url,headers,body;
- if($('api').value=='interactions'){
-  url='https://generativelanguage.googleapis.com/v1beta/interactions';
-  headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'};
-  body={model,input:[{type:'text',text:prompt},{type:'image',data:img.b64,mime_type:img.mime}]};
- }else{
-  url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  headers={'x-goog-api-key':key,'Content-Type':'application/json'};
-  body={contents:[{parts:[{text:prompt},{inline_data:{mime_type:img.mime,data:img.b64}}]}]};
- }
- const r=await fetch(url,{method:'POST',headers,body:JSON.stringify(body)});
+function extractOAI(j){const m=j.choices&&j.choices[0]&&j.choices[0].message;
+ if(m){if(typeof m.content=='string'&&m.content.trim())return m.content;
+  if(Array.isArray(m.content)){const t=m.content.map(x=>x.text||'').join('\n').trim();if(t)return t}}
+ return JSON.stringify(j,null,1).slice(0,1500)}
+
+async function post(url,headers,body){
+ const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(`خطا ${r.status}: ${(j.error&&j.error.message)||JSON.stringify(j).slice(0,300)}`);
- return extract(j)}
+ if(!r.ok)throw new Error(`خطا ${r.status}: ${(j.error&&(j.error.message||JSON.stringify(j.error)))||JSON.stringify(j).slice(0,300)}`);
+ return j}
+
+async function callAI(prompt,img){
+ const p=$('prov').value,key=$('key').value.trim(),model=$('model').value.trim();
+ if(!key)throw new Error('کلید API را وارد کنید');if(!model)throw new Error('مدل را انتخاب کنید');
+ const dataUrl=`data:${img.mime};base64,${img.b64}`;
+ if(p=='gemini'){
+  if($('api').value=='interactions'){
+   const j=await post('https://generativelanguage.googleapis.com/v1beta/interactions',{'x-goog-api-key':key,'Api-Revision':'2026-05-20'},
+    {model,input:[{type:'text',text:prompt},{type:'image',data:img.b64,mime_type:img.mime}]});return extractGemini(j)}
+  const j=await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{'x-goog-api-key':key},
+   {contents:[{parts:[{text:prompt},{inline_data:{mime_type:img.mime,data:img.b64}}]}]});return extractGemini(j)}
+ if(p=='groq'||p=='openrouter'){
+  const url=p=='groq'?'https://api.groq.com/openai/v1/chat/completions':'https://openrouter.ai/api/v1/chat/completions';
+  const j=await post(url,{Authorization:'Bearer '+key},
+   {model,temperature:0.2,max_tokens:4000,messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:dataUrl}}]}]});
+  return extractOAI(j)}
+ if(p=='claude'){
+  const j=await post('https://api.anthropic.com/v1/messages',{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+   {model,max_tokens:4000,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:img.mime,data:img.b64}},{type:'text',text:prompt}]}]});
+  const t=(j.content||[]).filter(x=>x.type=='text').map(x=>x.text).join('\n');return t||JSON.stringify(j).slice(0,1500)}
+ throw new Error('ارائه‌دهنده نامعتبر')}
 
 function parseSignal(t){
  let m=t.match(/```json\s*([\s\S]*?)```/i),s=m?m[1]:null;
@@ -185,12 +252,13 @@ function render(s,alg,text){
  sup.slice(0,3).forEach((p,i)=>addLine(p,'#4caf50','S'+(i+1),2));
  res.slice(0,3).forEach((p,i)=>addLine(p,'#ff7043','R'+(i+1),2));
  let sig=s&&s.signal||'none',e=+(s&&s.entry),sl=+(s&&s.sl),t1=+(s&&s.tp1),t2=+(s&&s.tp2),warn='';
+ if(sig!='buy'&&sig!='sell')sig='none';
  if(sig!='none'){const buy=sig=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
   if(!ok){warn='⚠ سطوح ورود/حد ضرر/هدف با جهت سیگنال نمی‌خواند؛ رسم نشد. سیگنال را معتبر ندانید.';sig='none'}}
  if(sig!='none'){addLine(e,'#c9d1d9','ورود',1);addLine(sl,'#ef5350','حد ضرر',0);addLine(t1,'#26a69a','هدف۱',0);addLine(t2,'#26a69a','هدف۲',2)}
  const cls=sig=='buy'?'buy':sig=='sell'?'sell':'none',title=sig=='buy'?'🟢 خرید (BUY)':sig=='sell'?'🔴 فروش (SELL)':'⚪ بدون معامله';
  const CF={low:'کم',medium:'متوسط',high:'زیاد'},TR={up:'صعودی',down:'نزولی',range:'رنج'};
- let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)}</span></div><div class="cb">`;
+ let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)} · ${esc($('prov').value)}</span></div><div class="cb">`;
  if(sig!='none'){
   h+=`<div class="k"><div><small>ورود</small><b>${fp(e)}</b></div><div><small>حد ضرر</small><b style="color:#ef5350">${fp(sl)}</b></div><div><small>هدف ۱</small><b style="color:#26a69a">${fp(t1)}</b></div><div><small>هدف ۲</small><b style="color:#26a69a">${fp(t2)}</b></div></div>`;
   const rr1=Math.abs(t1-e)/Math.abs(e-sl),rr2=Number.isFinite(t2)?Math.abs(t2-e)/Math.abs(e-sl):NaN;
@@ -210,17 +278,16 @@ function render(s,alg,text){
 
 async function go(){
  try{
-  try{if($('remember').checked)localStorage.setItem('ai_key',$('key').value.trim());else localStorage.removeItem('ai_key')}catch(e){}
-  $('card').innerHTML='';
+  persist();$('card').innerHTML='';
   if(!(await loadChart(false)))return;
   clearLines();const alg=algoLevels();
   st('آماده‌سازی تصویر...');const img=await getImage();
-  st('در حال تحلیل...');
+  st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}...`);
   const text=await callAI($('prompt').value+buildCtx(alg),img);
   render(parseSignal(text),alg,text);st('انجام شد.');
- }catch(e){st('خطا: '+e.message+' | اگر خطای شبکه/CORS است، نوع API را عوض کنید یا مدل را تغییر دهید.')}
+ }catch(e){st('خطا: '+e.message+' | مدل باید ورودی تصویر داشته باشد؛ در صورت خطای شبکه/CORS ارائه‌دهنده یا مدل را عوض کنید.')}
 }
-$('bLoad').onclick=()=>loadChart(true);$('bGo').onclick=go;
+$('bLoad').onclick=()=>loadChart(true);$('bGo').onclick=go;$('bModels').onclick=loadModels;
 window.addEventListener('resize',()=>{if(chart)chart.applyOptions({width:$('chart').clientWidth})});
 loadChart(true);
 </script></body></html>
