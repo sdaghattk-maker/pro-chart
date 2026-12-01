@@ -1,5 +1,5 @@
-const VER='v17';
-const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:20000,minTrades:30,minPF:1.2,don:40,regAdx:25,kn:{k:8,lb:1200,h:4,thr:6}};
+const VER='v18';
+const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:20000,minTrades:30,minPF:1.2,don:40,regAdx:25,kn:{k:8,lb:2000,h:4,thr:1,kh:8,ka:8,kwin:60}};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
 const HTFMAP={'1m':'15m','5m':'1h','15m':'4h','1h':'4h','4h':'1d','1d':'1d'};
@@ -101,6 +101,14 @@ function emaArr(v,p){
   for(let i=p;i<v.length;i++){prev=v[i]*k+prev*(1-k);out[i]=prev;}
   return out;
 }
+function emaSafe(v,p){
+  const s=v.findIndex(x=>!isNaN(x));
+  const out=new Array(v.length).fill(NaN);
+  if(s<0)return out;
+  const e=emaArr(v.slice(s),p);
+  for(let i=0;i<e.length;i++)out[s+i]=e[i];
+  return out;
+}
 function rma(a,p){
   const out=new Array(a.length).fill(NaN);
   let sum=0,cnt=0,prev=NaN;
@@ -130,6 +138,23 @@ function cciArr(X,p){
   }
   return out;
 }
+function wtArr(X,n1,n2){
+  const ap=X.map(x=>(x.high+x.low+x.close)/3),esa=emaSafe(ap,n1);
+  const dd=emaSafe(ap.map((v,i)=>isNaN(esa[i])?NaN:Math.abs(v-esa[i])),n1);
+  const ci=ap.map((v,i)=>isNaN(esa[i])||isNaN(dd[i])||dd[i]<=0?NaN:(v-esa[i])/(0.015*dd[i]));
+  return emaSafe(ci,n2);
+}
+function kernelReg(C,h,a,win){
+  const n=C.length,out=new Array(n).fill(NaN),w=[];
+  for(let k=0;k<win;k++)w.push(Math.pow(1+(k*k)/(2*a*h*h),-a));
+  let ws=0;for(let k=0;k<win;k++)ws+=w[k];
+  for(let i=win-1;i<n;i++){
+    let num=0;
+    for(let k=0;k<win;k++)num+=w[k]*C[i-k];
+    out[i]=num/ws;
+  }
+  return out;
+}
 function adxCalc(X,p){
   const tr=[],pdm=[],mdm=[];
   for(let i=0;i<X.length;i++){
@@ -144,25 +169,23 @@ function adxCalc(X,p){
   const diP=sp.map((v,i)=>isNaN(v)||isNaN(trs[i])?NaN:100*v/trs[i]);
   const diM=sm.map((v,i)=>isNaN(v)||isNaN(trs[i])?NaN:100*v/trs[i]);
   const dx=diP.map((v,i)=>isNaN(v)||isNaN(diM[i])||(v+diM[i])===0?NaN:100*Math.abs(v-diM[i])/(v+diM[i]));
-  return {atr,diP,diM,adx:rma(dx,p)};
+  return {atr,diP,diM,adx:rma(dx,p),tr};
 }
 
-/* ---------- kNN (Lorentzian distance) ---------- */
+/* ---------- Lorentzian kNN ---------- */
 function knnCompute(X,S,key){
-  const n=X.length,K=CFG.kn.k,LB=CFG.kn.lb,Hh=CFG.kn.h,NF=6;
-  const C=X.map(x=>x.close),r9=rsiCalc(C,9),cci=cciArr(X,20);
+  const n=X.length,K=CFG.kn.k,LB=CFG.kn.lb,Hh=CFG.kn.h,NF=5;
+  const C=X.map(x=>x.close),r9=rsiCalc(C,9),cci=cciArr(X,20),wt=wtArr(X,10,11),ax20=adxCalc(X,20).adx;
   const F=new Float32Array(n*NF).fill(NaN);
   const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
   for(let i=0;i<n;i++){
-    const a=S.atr[i],am=S.atrMa[i],e=S.e50[i];
-    if([S.rsi[i],r9[i],cci[i],S.adx[i],a,e].some(isNaN)||!(am>0))continue;
+    if([S.rsi[i],r9[i],cci[i],wt[i],ax20[i]].some(isNaN))continue;
     const o=i*NF;
     F[o]=S.rsi[i]/100;
-    F[o+1]=r9[i]/100;
+    F[o+1]=cl(wt[i],-100,100)/200+0.5;
     F[o+2]=cl(cci[i],-200,200)/400+0.5;
-    F[o+3]=cl(S.adx[i],0,60)/60;
-    F[o+4]=cl(a/am,0,3)/3;
-    F[o+5]=cl((C[i]-e)/a,-4,4)/8+0.5;
+    F[o+3]=cl(ax20[i],0,60)/60;
+    F[o+4]=r9[i]/100;
   }
   if(key&&KC.key!==key)KC={key,m:new Map()};
   const out=new Array(n).fill(NaN);
@@ -191,11 +214,36 @@ function knnCompute(X,S,key){
   }
   return out;
 }
+function knnSignals(X,S){
+  const n=X.length,C=X.map(x=>x.close),T=CFG.kn.thr;
+  const yh=kernelReg(C,CFG.kn.kh,CFG.kn.ka,CFG.kn.kwin);
+  const tr=adxCalc(X,14).tr,atr10=rma(tr,10);
+  const sig=new Array(n).fill(0),en=new Array(n).fill(0);
+  for(let i=1;i<n;i++){
+    const sc=S.knn[i];
+    let s=sig[i-1];
+    if(!isNaN(sc)){
+      const ok=isFinite(atr10[i])&&tr[i]>atr10[i]&&!isNaN(S.adx[i])&&S.adx[i]>=CFG.adxMin;
+      if(ok){if(sc>=T)s=1;else if(sc<=-T)s=-1;}
+    }
+    sig[i]=s;
+    if(s!==sig[i-1]&&!isNaN(yh[i])&&!isNaN(yh[i-1])){
+      if(s===1&&yh[i]>yh[i-1])en[i]=1;
+      else if(s===-1&&yh[i]<yh[i-1])en[i]=-1;
+    }
+  }
+  S.kEntry=en;S.kernel=yh;
+}
+function ensureKnn(X,S){
+  if(S.knn)return;
+  S.knn=knnCompute(X,S,S.cacheKey);
+  knnSignals(X,S);
+}
 
 /* ---------- strategies ---------- */
 function mkS(X,Hx,tfx,key){
   const n=X.length,C=X.map(x=>x.close),S={};
-  S.cacheKey=key||null;S.knn=null;
+  S.cacheKey=key||null;S.knn=null;S.kEntry=null;S.kernel=null;
   S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
   S.rsi=rsiCalc(C,14);
   const A=adxCalc(X,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
@@ -301,12 +349,8 @@ function sigVwap(X,i,S){
   return 0;
 }
 function sigKNN(X,i,S){
-  if(i<211||!S.knn)return 0;
-  const T=CFG.kn.thr,sc=S.knn[i],pv=S.knn[i-1];
-  if(isNaN(sc)||isNaN(pv)||isNaN(S.adx[i])||S.adx[i]<CFG.adxMin||isNaN(S.atr[i]))return 0;
-  if(sc>=T&&pv<T&&S.hb[i])return 1;
-  if(sc<=-T&&pv>-T&&S.hs[i])return -1;
-  return 0;
+  if(i<211||!S.kEntry||isNaN(S.atr[i]))return 0;
+  return S.kEntry[i];
 }
 
 function legAt(X,i,S){
@@ -341,7 +385,7 @@ const STRATS={
   regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'},
   vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'},
   icsd:{name:'فیبوناچی SD (سطح ۲.۵-)',sig:sigICT,limit:true,slM:1,maxBars:48,desc:'ورود لیمیت خلاف جهت پای آخر در ۲.۵ برابر طول پا بیرون از انتهایش، حد ضرر سطح ۳، هدف سطح ۱، فقط اولین برخورد'},
-  knn:{name:'kNN لورنتسی (یادگیری ماشین)',sig:sigKNN,needKnn:true,slM:1.5,maxBars:4,desc:'۶ ویژگی (RSI14، RSI9، CCI، ADX، نسبت ATR، فاصله از EMA50). ۸ همسایه‌ی نزدیک از ۱۲۰۰ کندل گذشته با فاصله‌ی لورنتسی، رأی جهت ۴ کندل بعد. سیگنال با امتیاز ۶ یا بیشتر، فیلتر ADX و روند تایم بالاتر. خروج بعد از ۴ کندل یا حد ضرر ۱.۵×ATR'}
+  knn:{name:'kNN لورنتسی (یادگیری ماشین)',sig:sigKNN,needKnn:true,slM:1.5,maxBars:4,desc:'۵ ویژگی (RSI14، WaveTrend، CCI، ADX20، RSI9). ۸ همسایه از ۲۰۰۰ کندل گذشته با فاصله‌ی لورنتسی، رأی جهت ۴ کندل بعد. فیلتر نوسان و ADX و کرنل Nadaraya-Watson. ورود هنگام تغییر وضعیت، خروج بعد از ۴ کندل یا حد ضرر ۱.۵×ATR'}
 };
 
 function backtestLimit(X,S,nClosed,st){
@@ -370,7 +414,7 @@ function backtestLimit(X,S,nClosed,st){
 }
 function backtest(X,S,nClosed,st){
   if(st.limit)return backtestLimit(X,S,nClosed,st);
-  if(st.needKnn&&!S.knn)S.knn=knnCompute(X,S,S.cacheKey);
+  if(st.needKnn)ensureKnn(X,S);
   const T=[];let i=210;
   while(i<nClosed-2){
     const d=st.sig(X,i,S);
@@ -431,17 +475,17 @@ function setStats(t,color){
 function applyOverlays(S){
   const line=a=>a.map((v,i)=>isFinite(v)?{time:D[i].time,value:v}:null).filter(Boolean);
   const bb=k=>S.sma20.map((m,i)=>m+k*S.sd20[i]);
-  const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev',isV=strat==='vwapsd';
+  const isT=strat==='trend',isD=strat==='donchian'||strat==='regime',isM=strat==='meanrev',isV=strat==='vwapsd',isK=strat==='knn';
+  if(isK)ensureKnn(D,S);
   e21S.setData(isT?line(S.e21):[]);
   e50S.setData(isT?line(S.e50):[]);
   e200S.setData(isT||isD?line(S.e200):[]);
   dhS.setData(isD?line(S.dh):[]);
   dlS.setData(isD?line(S.dl):[]);
   bbU.setData(isM?line(bb(2)):isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):[]);
-  bbM.setData(isM?line(S.sma20):isV?line(S.vw):[]);
+  bbM.setData(isM?line(S.sma20):isV?line(S.vw):isK?line(S.kernel):[]);
   bbL.setData(isM?line(bb(-2)):isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):[]);
-  if(strat==='knn'){
-    if(!S.knn)S.knn=knnCompute(D,S,S.cacheKey);
+  if(isK){
     knnS.setData(D.map((x,i)=>isNaN(S.knn[i])?{time:x.time}:{time:x.time,value:S.knn[i],color:S.knn[i]>=0?'#26a69acc':'#ef5350cc'}));
   }else knnS.setData([]);
   plines.forEach(l=>{try{candles.removePriceLine(l);}catch(e){}});
@@ -477,7 +521,7 @@ function analyzeInner(){
   let txt=`${sym} ${tf} | استراتژی: ${st.name}\n${st.desc}\n`;
   txt+=`فیلتر روند تایم بالاتر: ${S.htfOn?'در دسترس ('+HTFMAP[tf]+')':'داده نیست'} | کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ هر طرف\n`;
   if(strat==='vwapsd'&&!S.vwOk)txt+='توجه: این استراتژی روی این تایم‌فریم غیرفعال است. ۱۵ دقیقه یا ۱ ساعته را انتخاب کنید.\n';
-  if(strat==='knn')txt+=`امتیاز kNN آخرین کندل بسته: ${S.knn[nClosed-1]} (از ±${CFG.kn.k}) | آستانه‌ی سیگنال ±${CFG.kn.thr}\n`;
+  if(strat==='knn')txt+=`امتیاز kNN آخرین کندل بسته: ${S.knn[nClosed-1]} (از ±${CFG.kn.k}) | آستانه‌ی رأی ${CFG.kn.thr}\n`;
   txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
@@ -540,7 +584,7 @@ async function runScan(){
     for(const s of SCAN_SYMS){
       if(cancelScan)break;
       step++;
-      show(`در حال اسکن ${step} از ${total}: ${s} ${t} ...`);
+      show(`در حال اسکن ${step} از ${total}: ${s} ${t} ... (kNN چند ثانیه طول می‌کشد)`);
       await new Promise(r=>setTimeout(r,30));
       try{
         const X=await history(src,s,t,SCAN_TFS[t]);
