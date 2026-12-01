@@ -8,26 +8,41 @@ details{background:#161b22;border-radius:8px;padding:8px;margin-bottom:8px}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
 label{display:flex;flex-direction:column;font-size:11px;color:#9aa4b2;gap:2px}
 input,select,textarea{background:#0e1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:5px;font-size:13px}
-textarea{width:100%;box-sizing:border-box;height:200px;font-size:12px}
+textarea{width:100%;box-sizing:border-box;height:220px;font-size:12px}
 input[type=checkbox]{width:20px;height:20px}
 button{background:#2962ff;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;margin:4px 4px 0 0}
 button.s{background:#30363d}
-#chart{width:100%;height:420px}
-#out,#st{background:#161b22;border-radius:8px;padding:10px;margin:8px 0;line-height:1.8;white-space:pre-wrap}
-.w{color:#ffb74d}
+#chart{width:100%;height:440px}
+#st{background:#161b22;border-radius:8px;padding:8px;margin:8px 0}
+.card{background:#161b22;border:1px solid #30363d;border-radius:12px;overflow:hidden;margin:8px 0}
+.ch{padding:10px 14px;font-size:18px;font-weight:bold;display:flex;justify-content:space-between;align-items:center}
+.buy{background:#0f3d36;color:#4dd9c0}.sell{background:#4a1f1f;color:#ff8a80}.none{background:#2a2f3a;color:#c9d1d9}
+.cb{padding:10px 14px;line-height:1.9}
+.k{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px}
+.k div{background:#0e1117;border-radius:8px;padding:8px;text-align:center}
+.k small{display:block;color:#9aa4b2;font-size:11px}
+.k b{font-size:15px;direction:ltr;display:inline-block}
+.chip{display:inline-block;border-radius:12px;padding:2px 9px;margin:2px;font-size:12px;direction:ltr}
+.cs{background:#12372f;color:#7be0c8}.cr{background:#432a1f;color:#ffab91}
+.badge{border-radius:10px;padding:2px 10px;font-size:12px;background:#30363d;color:#fff}
+.warn{color:#ffb74d}.sm{color:#9aa4b2;font-size:12px}
+#out{white-space:pre-wrap;line-height:1.8;background:#0e1117;padding:8px;border-radius:8px;margin-top:8px}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
 </head><body>
 <details open><summary>تنظیمات</summary>
 <div class="g">
  <label>نماد<input id="sym" value="BTCUSDT"></label>
- <label>تایم‌فریم<select id="tf"><option>1h</option><option>2h</option><option selected>4h</option><option>6h</option><option>12h</option><option>1d</option></select></label>
- <label>تعداد کندل روی چارت<input id="cnt" type="number" value="120"></label>
+ <label>تایم‌فریم<select id="tf"><option>15m</option><option>30m</option><option>1h</option><option>2h</option><option selected>4h</option><option>6h</option><option>12h</option><option>1d</option></select></label>
+ <label>کل کندل‌های چارت (حداکثر ۲۰۰۰۰)<input id="total" type="number" value="20000"></label>
+ <label>کندل ارسالی به AI<input id="aiN" type="number" value="150"></label>
+ <label>ارسال کندل‌ها به‌صورت عددی<input id="sendNum" type="checkbox" checked></label>
+ <label>سرمایه (برای محاسبه‌ی حجم)<input id="cap" type="number" value="1000"></label>
+ <label>ریسک هر معامله ٪<input id="risk" type="number" step="0.1" value="0.5"></label>
  <label>مدل Gemini<input id="model" value="gemini-2.5-flash"></label>
  <label>نوع API<select id="api"><option value="interactions">Interactions (جدید)</option><option value="generate">generateContent (قدیمی)</option></select></label>
- <label>ارسال ۳۰ کندل آخر به‌صورت عددی<input id="sendNum" type="checkbox" checked></label>
  <label>کلید API (فقط Gemini)<input id="key" type="password" placeholder="AIza..." autocomplete="off"></label>
- <label>ذخیره‌ی کلید در همین مرورگر<input id="remember" type="checkbox"></label>
+ <label>ذخیره‌ی کلید در این مرورگر<input id="remember" type="checkbox"></label>
  <label>یا عکس خودتان<input id="file" type="file" accept="image/*"></label>
 </div>
 <label>پرامپت (قابل ویرایش)<textarea id="prompt"></textarea></label>
@@ -36,77 +51,106 @@ button.s{background:#30363d}
 </details>
 <div id="st">آماده.</div>
 <div id="chart" dir="ltr"></div>
-<div id="out"></div>
+<div id="card"></div>
 <script>
 const $=id=>document.getElementById(id);
 const F='`'.repeat(3);
-const DEF_PROMPT=`تو یک تحلیلگر تکنیکال محتاط هستی. فقط بر اساس تصویر چارت و اطلاعات متنی ضمیمه تحلیل کن و چیزی را که در داده نیست حدس نزن.
+const DEF_PROMPT=`تو یک تحلیلگر تکنیکال محتاط هستی. فقط بر اساس تصویر چارت و داده‌ی متنی ضمیمه تحلیل کن و چیزی را که در داده نیست حدس نزن.
 
 ۱) روند غالب و دلیلش
-۲) ۲ تا ۳ سطح حمایت و ۲ تا ۳ سطح مقاومت مهم با قیمت تقریبی
-۳) دو سناریوی صعودی و نزولی با احتمال نسبی کیفی (کم، متوسط، زیاد)
+۲) ۲ تا ۳ سطح حمایت و ۲ تا ۳ سطح مقاومت مهم (می‌توانی از «سطوح محاسبه‌شده‌ی خودکار» کمک بگیری، ولی قضاوت با خودت است)
+۳) دو سناریوی صعودی و نزولی با احتمال نسبی کیفی
 ۴) سیگنال: «خرید»، «فروش» یا «بدون معامله». اگر مطمئن نیستی «بدون معامله» بنویس.
-در صورت سیگنال بگو: نقطه ورود و شرط آن، حد ضرر و منطق آن، هدف اول و دوم، نسبت ریسک به ریوارد (حداقل ۱ به ۱٫۵) و شرط باطل‌شدن سناریو.
+در صورت سیگنال: نقطه ورود و شرط آن، حد ضرر و منطق آن، هدف اول و دوم، نسبت ریسک به ریوارد (حداقل ۱ به ۱٫۵) و شرط باطل‌شدن.
 
 قوانین: حد ضرر پشت یک سطح ساختاری باشد. هیچ تضمینی نده و درصد دقت ادعا نکن. اگر به اطلاعات بیشتری نیاز است (مثلاً تایم‌فریم بالاتر) بنویس.
 
-در پایان پاسخ، دقیقاً یک بلوک JSON با این قالب بده (اعداد بدون جداکننده؛ اگر سیگنال نداری مقادیر را null بگذار):
+در پایان پاسخ، دقیقاً یک بلوک JSON با این قالب بده (فقط عدد بدون جداکننده؛ اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار؛ حمایت و مقاومت را همیشه بده):
 ${F}json
-{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0}
+{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0,"confidence":"low","trend":"up","support":[0,0],"resistance":[0,0],"invalidation":"یک جمله","summary":"یک یا دو جمله"}
 ${F}
-signal فقط یکی از buy، sell یا none باشد.`;
+signal فقط buy یا sell یا none؛ confidence فقط low یا medium یا high؛ trend فقط up یا down یا range.`;
 $('prompt').value=DEF_PROMPT;
 try{const k=localStorage.getItem('ai_key');if(k){$('key').value=k;$('remember').checked=true}}catch(e){}
 
-let chart=null,cs=null,lines=[],ctxText='',lastClose=null;
+let chart=null,cs=null,lines=[],D=null,loadedKey='',pr=2;
 const st=t=>$('st').textContent=t;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fp=x=>Number.isFinite(x)?(x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toFixed(6)):'-';
 function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
+function atr14(h,l,c){let a=0;const n=c.length;for(let i=1;i<n;i++){const tr=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));a=i<=14?(a*(i-1)+tr)/i:(a*13+tr)/14}return a}
 
-async function klines(sym,tf,lim){
+async function klinesAll(sym,tf,total){
  for(const b of['https://data-api.binance.vision','https://api.binance.com']){
-  try{const r=await fetch(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(1000,lim)}`);
-   if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();
-   if(a.length&&a[a.length-1][6]>Date.now())a.pop();return a}catch(e){}}
+  try{let out=[],end=Date.now();
+   while(out.length<total){
+    const r=await fetch(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=1000&endTime=${end}`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;
+    st(`دریافت کندل: ${out.length} از ${total}...`)}
+   if(out.length&&out[out.length-1][6]>Date.now())out.pop();
+   return out.slice(-total);
+  }catch(e){}}
  return null}
 
-async function loadChart(){
- const sym=$('sym').value.trim().toUpperCase(),tf=$('tf').value,cnt=Math.min(300,Math.max(50,parseInt($('cnt').value)||120));
- st('دریافت داده...');const K=await klines(sym,tf,cnt+250);
- if(!K||K.length<cnt){st('داده دریافت نشد.');return false}
- const c=K.map(k=>+k[4]),e50=ema(c,50),e200=ema(c,200),from=K.length-cnt;
- const T=i=>Math.floor(K[i][0]/1000);
+async function loadChart(force){
+ const sym=$('sym').value.trim().toUpperCase(),tf=$('tf').value,total=Math.min(20000,Math.max(300,parseInt($('total').value)||20000));
+ const key=sym+'|'+tf+'|'+total;
+ if(!force&&D&&loadedKey==key&&chart){showRecent();return true}
+ const K=await klinesAll(sym,tf,total);
+ if(!K||K.length<300){st('داده دریافت نشد (نماد یا اینترنت).');return false}
+ const c=K.map(k=>+k[4]);
+ D={sym,tf,t:K.map(k=>Math.floor(k[0]/1000)),ms:K.map(k=>k[0]),o:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c,v:K.map(k=>+k[5]),e50:ema(c,50),e200:ema(c,200)};
+ loadedKey=key;const n=c.length,last=c[n-1];pr=last<0.1?6:last<10?4:2;
+ const pf={type:'price',precision:pr,minMove:Math.pow(10,-pr)};
  const el=$('chart');el.innerHTML='';if(chart)chart.remove();lines=[];
- chart=LightweightCharts.createChart(el,{width:el.clientWidth,height:420,
+ chart=LightweightCharts.createChart(el,{width:el.clientWidth,height:440,
   layout:{background:{color:'#0e1117'},textColor:'#9aa4b2'},
   grid:{vertLines:{color:'#161b22'},horzLines:{color:'#161b22'}},
   rightPriceScale:{borderColor:'#30363d'},timeScale:{borderColor:'#30363d',timeVisible:true,rightOffset:6}});
- const last=c[c.length-1],pr=last<0.1?6:last<10?4:2,pf={type:'price',precision:pr,minMove:Math.pow(10,-pr)};
  cs=chart.addCandlestickSeries({priceFormat:pf,upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
- const rows=[];for(let i=from;i<K.length;i++)rows.push({time:T(i),open:+K[i][1],high:+K[i][2],low:+K[i][3],close:c[i]});
- cs.setData(rows);
+ cs.setData(D.t.map((x,i)=>({time:x,open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]})));
  const lo={lineWidth:1,priceFormat:pf,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false};
- chart.addLineSeries({...lo,color:'#ff9800'}).setData(rows.map((r,j)=>({time:r.time,value:e50[from+j]})));
- chart.addLineSeries({...lo,color:'#42a5f5'}).setData(rows.map((r,j)=>({time:r.time,value:e200[from+j]})));
- chart.timeScale().fitContent();lastClose=last;
- const tail=K.slice(-30).map(k=>`${new Date(k[0]).toISOString().slice(0,16).replace('T',' ')} O${(+k[1]).toPrecision(7)} H${(+k[2]).toPrecision(7)} L${(+k[3]).toPrecision(7)} C${(+k[4]).toPrecision(7)}`).join('\n');
- ctxText=`\n\nاطلاعات چارت: نماد ${sym} | تایم‌فریم ${tf} | تعداد کندل ${cnt} | آخرین قیمت (بسته‌شده) ${last} | خط نارنجی EMA50 و خط آبی EMA200.`+
-  ($('sendNum').checked?`\n۳۰ کندل آخر (زمان UTC):\n${tail}`:'');
- st(`چارت ${sym} ${tf} آماده است. آخرین قیمت: ${last}`);return true}
+ chart.addLineSeries({...lo,color:'rgba(255,152,0,0.8)'}).setData(D.t.map((x,i)=>({time:x,value:D.e50[i]})));
+ chart.addLineSeries({...lo,color:'rgba(66,165,245,0.8)'}).setData(D.t.map((x,i)=>i>=200?{time:x,value:D.e200[i]}:{time:x}));
+ showRecent();st(`چارت ${sym} ${tf} آماده است | ${n} کندل | آخرین قیمت: ${last}`);return true}
+
+function showRecent(){const n=D.c.length,N=Math.min(n-1,Math.max(30,parseInt($('aiN').value)||150));
+ chart.timeScale().setVisibleLogicalRange({from:n-N-1,to:n+6})}
+
+function algoLevels(){
+ const n=D.c.length,N=Math.min(n,Math.max(150,(parseInt($('aiN').value)||150)*2)),s=n-N,w=4,A=atr14(D.h,D.l,D.c),last=D.c[n-1],P=[];
+ for(let i=s+w;i<n-w;i++){let hi=true,lo=true;
+  for(let k=i-w;k<=i+w;k++){if(D.h[k]>D.h[i])hi=false;if(D.l[k]<D.l[i])lo=false}
+  if(hi)P.push(D.h[i]);if(lo)P.push(D.l[i])}
+ P.sort((a,b)=>a-b);const C=[];
+ for(const p of P){const g=C[C.length-1];if(g&&Math.abs(p-g.m)<=0.5*A){g.m=(g.m*g.n+p)/(g.n+1);g.n++}else C.push({m:p,n:1})}
+ const pick=arr=>{const strong=arr.filter(x=>x.n>=2);const base=strong.length?strong:arr;return base.slice(0,3).map(x=>+x.m.toFixed(pr))};
+ const res=C.filter(x=>x.m>last&&x.m<last*1.2).sort((a,b)=>a.m-b.m),sup=C.filter(x=>x.m<last&&x.m>last*0.8).sort((a,b)=>b.m-a.m);
+ return{support:pick(sup),resistance:pick(res)}}
+
+function buildCtx(alg){
+ const n=D.c.length,N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=D.tf!='1d';
+ let t=`\n\nاطلاعات چارت: نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل نمایش‌داده‌شده ${N} | آخرین قیمت بسته‌شده ${D.c[n-1]} | EMA50 فعلی ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 فعلی ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atr14(D.h,D.l,D.c).toFixed(pr)}.`;
+ t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
+ if($('sendNum').checked){const rows=[];
+  for(let i=s;i<n;i++){const d=new Date(D.ms[i]).toISOString();
+   rows.push(`${intraday?d.slice(0,16).replace('T',' '):d.slice(0,10)}|${D.o[i].toFixed(pr)}|${D.h[i].toFixed(pr)}|${D.l[i].toFixed(pr)}|${D.c[i].toFixed(pr)}|${Math.round(D.v[i])}`)}
+  t+=`\n${N} کندل آخر (زمان UTC | باز | بالا | پایین | بسته | حجم):\n`+rows.join('\n')}
+ return t}
 
 function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
 async function getImage(){
  const f=$('file').files[0];
  if(f){const d=await readFile(f);return{b64:d.split(',')[1],mime:f.type||'image/png'}}
- if(!chart&&!(await loadChart()))throw new Error('چارت آماده نیست');
- const cv=chart.takeScreenshot();return{b64:cv.toDataURL('image/png').split(',')[1],mime:'image/png'}}
+ showRecent();await new Promise(r=>setTimeout(r,200));
+ return{b64:chart.takeScreenshot().toDataURL('image/png').split(',')[1],mime:'image/png'}}
 
-function collectText(o,out){if(o==null)return;if(typeof o=='string')return;
+function collectText(o,out){if(o==null||typeof o=='string')return;
  if(Array.isArray(o)){o.forEach(x=>collectText(x,out));return}
  for(const k in o){if(k=='text'&&typeof o[k]=='string')out.push(o[k]);else collectText(o[k],out)}}
-function extract(j){
- if(typeof j.output_text=='string')return j.output_text;
+function extract(j){if(typeof j.output_text=='string')return j.output_text;
  const out=[];collectText(j,out);return out.length?out.join('\n'):JSON.stringify(j,null,1)}
-
 async function callAI(prompt,img){
  const key=$('key').value.trim(),model=$('model').value.trim();
  if(!key)throw new Error('کلید API را وارد کنید');
@@ -130,30 +174,53 @@ function parseSignal(t){
  if(!s){const a=t.lastIndexOf('{"signal"');if(a>=0)s=t.slice(a,t.indexOf('}',a)+1)}
  if(!s)return null;try{return JSON.parse(s)}catch(e){return null}}
 
-function drawLevels(s){
- lines.forEach(l=>cs.removePriceLine(l));lines=[];
- if(!s||s.signal=='none'||!s.entry)return'سیگنال: بدون معامله (یا سطح مشخص نشد).';
- const e=+s.entry,sl=+s.sl,t1=+s.tp1,t2=+s.tp2;
- const buy=s.signal=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
- if(!ok)return'⚠ سطوح JSON با جهت سیگنال نمی‌خواند؛ رسم نشد. (متن پاسخ را بررسی کنید)';
- const add=(p,col,title,style)=>{if(Number.isFinite(p))lines.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}))};
- add(e,'#c9d1d9','ورود',1);add(sl,'#ef5350','حد ضرر',0);add(t1,'#26a69a','هدف۱',0);add(t2,'#26a69a','هدف۲',2);
- const rr=Math.abs(t1-e)/Math.abs(e-sl);
- return`سیگنال: ${buy?'خرید':'فروش'} | ورود ${e} | حد ضرر ${sl} | هدف۱ ${t1}${Number.isFinite(t2)?' | هدف۲ '+t2:''} | R:R تا هدف۱ ≈ ${rr.toFixed(2)}`}
+function clearLines(){if(cs)lines.forEach(l=>{try{cs.removePriceLine(l)}catch(e){}});lines=[]}
+function addLine(p,col,title,style){if(Number.isFinite(p))lines.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}))}
+const nums=a=>(Array.isArray(a)?a:[]).map(Number).filter(x=>Number.isFinite(x)&&x>0);
+
+function render(s,alg,text){
+ const last=D.c[D.c.length-1],near=x=>x>last*0.7&&x<last*1.3;
+ let sup=s?nums(s.support).filter(near):[],res=s?nums(s.resistance).filter(near):[],src='هوش مصنوعی';
+ if(!sup.length&&!res.length){sup=alg.support;res=alg.resistance;src='محاسبه‌ی خودکار'}
+ sup.slice(0,3).forEach((p,i)=>addLine(p,'#4caf50','S'+(i+1),2));
+ res.slice(0,3).forEach((p,i)=>addLine(p,'#ff7043','R'+(i+1),2));
+ let sig=s&&s.signal||'none',e=+(s&&s.entry),sl=+(s&&s.sl),t1=+(s&&s.tp1),t2=+(s&&s.tp2),warn='';
+ if(sig!='none'){const buy=sig=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
+  if(!ok){warn='⚠ سطوح ورود/حد ضرر/هدف با جهت سیگنال نمی‌خواند؛ رسم نشد. سیگنال را معتبر ندانید.';sig='none'}}
+ if(sig!='none'){addLine(e,'#c9d1d9','ورود',1);addLine(sl,'#ef5350','حد ضرر',0);addLine(t1,'#26a69a','هدف۱',0);addLine(t2,'#26a69a','هدف۲',2)}
+ const cls=sig=='buy'?'buy':sig=='sell'?'sell':'none',title=sig=='buy'?'🟢 خرید (BUY)':sig=='sell'?'🔴 فروش (SELL)':'⚪ بدون معامله';
+ const CF={low:'کم',medium:'متوسط',high:'زیاد'},TR={up:'صعودی',down:'نزولی',range:'رنج'};
+ let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)}</span></div><div class="cb">`;
+ if(sig!='none'){
+  h+=`<div class="k"><div><small>ورود</small><b>${fp(e)}</b></div><div><small>حد ضرر</small><b style="color:#ef5350">${fp(sl)}</b></div><div><small>هدف ۱</small><b style="color:#26a69a">${fp(t1)}</b></div><div><small>هدف ۲</small><b style="color:#26a69a">${fp(t2)}</b></div></div>`;
+  const rr1=Math.abs(t1-e)/Math.abs(e-sl),rr2=Number.isFinite(t2)?Math.abs(t2-e)/Math.abs(e-sl):NaN;
+  h+=`R:R تا هدف ۱: <b>${rr1.toFixed(2)}</b>${Number.isFinite(rr2)?` | تا هدف ۲: <b>${rr2.toFixed(2)}</b>`:''}${rr1<1.5?' <span class="warn">(کمتر از ۱٫۵)</span>':''}<br>`;
+  const cap=+$('cap').value,rk=+$('risk').value;
+  if(cap>0&&rk>0){const ra=cap*rk/100,q=ra/Math.abs(e-sl),nt=q*e;
+   h+=`حجم با ریسک ${rk}٪ از ${cap}: ریسک ≈ <b>${ra.toFixed(2)}</b> | مقدار ≈ <b>${q.toPrecision(4)}</b> واحد | ارزش ≈ <b>${nt.toFixed(0)}</b>${nt>cap?` <span class="warn">(نیاز به اهرم ≈ ${(nt/cap).toFixed(1)}×)</span>`:''}<br>`}}
+ if(s){h+=`اعتماد: <span class="badge">${esc(CF[s.confidence]||'-')}</span> روند: <span class="badge">${esc(TR[s.trend]||'-')}</span><br>`}
+ h+=`حمایت (${src}): ${sup.slice(0,3).map(x=>`<span class="chip cs">${fp(x)}</span>`).join('')||'-'}<br>مقاومت (${src}): ${res.slice(0,3).map(x=>`<span class="chip cr">${fp(x)}</span>`).join('')||'-'}<br>`;
+ if(s&&s.invalidation)h+=`شرط باطل‌شدن: ${esc(s.invalidation)}<br>`;
+ if(s&&s.summary)h+=`خلاصه: ${esc(s.summary)}<br>`;
+ if(!s)h+=`<span class="warn">JSON پایانی از پاسخ خوانده نشد؛ فقط سطوح خودکار رسم شد. متن کامل را ببینید.</span><br>`;
+ if(warn)h+=`<span class="warn">${warn}</span><br>`;
+ h+=`<span class="sm">تحلیل هوش مصنوعی پیش‌بینی نیست و هر بار ممکن است متفاوت باشد. ریسک هر معامله را کم نگه دارید.</span>`;
+ h+=`<details><summary>متن کامل تحلیل</summary><div id="out"></div></details></div></div>`;
+ $('card').innerHTML=h;$('out').textContent=text}
 
 async function go(){
  try{
   try{if($('remember').checked)localStorage.setItem('ai_key',$('key').value.trim());else localStorage.removeItem('ai_key')}catch(e){}
-  $('out').textContent='';st('آماده‌سازی تصویر...');
-  if(!$('file').files[0])await loadChart();
-  const img=await getImage();st('در حال تحلیل...');
-  const text=await callAI($('prompt').value+ctxText,img);
-  const sig=parseSignal(text),info=drawLevels(sig);
-  $('out').textContent=text+'\n\n— — —\n'+info+'\n(تحلیل هوش مصنوعی پیش‌بینی نیست؛ ریسک هر معامله را کم نگه دارید.)';
-  st('انجام شد.');
- }catch(e){st('خطا: '+e.message);$('out').textContent='اگر خطای شبکه/CORS دیدید، نوع API را به «generateContent (قدیمی)» تغییر دهید یا مدل را عوض کنید.'}
+  $('card').innerHTML='';
+  if(!(await loadChart(false)))return;
+  clearLines();const alg=algoLevels();
+  st('آماده‌سازی تصویر...');const img=await getImage();
+  st('در حال تحلیل...');
+  const text=await callAI($('prompt').value+buildCtx(alg),img);
+  render(parseSignal(text),alg,text);st('انجام شد.');
+ }catch(e){st('خطا: '+e.message+' | اگر خطای شبکه/CORS است، نوع API را عوض کنید یا مدل را تغییر دهید.')}
 }
-$('bLoad').onclick=loadChart;$('bGo').onclick=go;
+$('bLoad').onclick=()=>loadChart(true);$('bGo').onclick=go;
 window.addEventListener('resize',()=>{if(chart)chart.applyOptions({width:$('chart').clientWidth})});
-loadChart();
+loadChart(true);
 </script></body></html>
