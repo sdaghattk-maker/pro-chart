@@ -33,6 +33,11 @@ button.s{background:#30363d}
 </head><body>
 <details open><summary>تنظیمات</summary>
 <div class="g">
+ <label>منبع داده<select id="src">
+  <option value="auto">خودکار (Binance سپس Bybit)</option>
+  <option value="binance">Binance</option>
+  <option value="bybit-spot">Bybit اسپات</option>
+  <option value="bybit-linear">Bybit فیوچرز USDT</option></select></label>
  <label>نماد<input id="sym" value="BTCUSDT"></label>
  <label>تایم‌فریم<select id="tf">
   <option>1m</option><option>3m</option><option>5m</option><option>15m</option><option>30m</option>
@@ -68,6 +73,7 @@ button.s{background:#30363d}
 <script>
 const $=id=>document.getElementById(id);
 const F='`'.repeat(3);
+const SCHEMA='{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0,"confidence":"low","trend":"up","support":[0,0],"resistance":[0,0],"invalidation":"یک جمله","summary":"یک یا دو جمله"}';
 const DEF_PROMPT=`نقش: تو یک تحلیلگر ارشد تکنیکال بازار کریپتو با رویکرد کاملاً ریسک‌محور هستی. هدف اول حفظ سرمایه است. «بدون معامله» یک خروجی کاملاً معتبر و اغلب بهترین خروجی است؛ مجبور نیستی سیگنال بدهی.
 
 ورودی‌ها:
@@ -86,7 +92,7 @@ const DEF_PROMPT=`نقش: تو یک تحلیلگر ارشد تکنیکال با�
 ج) سطوح: حمایت و مقاومت را به‌صورت «منطقه» بسنج، نه خط دقیق. به تعداد برخوردها، شدت واکنش‌ها و هم‌پوشانی با EMA یا سطوح خودکار توجه کن.
 د) نوسان و حجم: ATR، انبساط یا انقباض نوسان، و اینکه حجم حرکت اخیر را تأیید می‌کند یا واگرا است.
 هـ) کندل‌ها: فقط الگوهای معنادار در سطوح مهم (پین‌بار، انگالفینگ، رد قیمت، کندل انفجاری)؛ الگوی بی‌ارتباط با سطح را نادیده بگیر.
-و) سناریوها: یک سناریوی صعودی و یک سناریوی نزولی، هرکدام با شرط فعال‌شدن و شرط باطل‌شدن مشخص و احتمال نسبی کیفی (کم، متوسط، زیاد).
+و) سناریوها: یک سناریوی صعودی و یک سناریوی نزولی، هرکدام با شرط فعال‌شدن و شرط باطل‌شدن و احتمال نسبی کیفی (کم، متوسط، زیاد).
 
 چک‌لیست تأییدیه (فقط موارد برقرار را بشمار): ۱) ساختار هم‌جهت ۲) EMAها هم‌جهت ۳) قیمت در یا نزدیک یک منطقه‌ی مهم ۴) کندل تأییدکننده ۵) حجم یا مومنتوم حمایت‌کننده ۶) فضای کافی تا سطح مقابل برای R:R حداقل ۱ به ۱٫۵.
 - سیگنال فقط با حداقل ۴ تأییدیه.
@@ -102,11 +108,12 @@ const DEF_PROMPT=`نقش: تو یک تحلیلگر ارشد تکنیکال با�
 
 خودبازبینی پیش از پاسخ: بررسی کن که ۱) جهت با ترتیب قیمت‌ها می‌خواند (خرید: حد ضرر کمتر از ورود و ورود کمتر از هدف؛ فروش: برعکس) ۲) فاصله‌ها بر حسب ATR در بازه‌ی مجاز است ۳) R:R محاسبه‌شده درست است ۴) اگر هر شرطی نقض شد، سیگنال را به «بدون معامله» تغییر بده.
 
-قالب پاسخ (فارسی، کوتاه، با تیترهای کوتاه): ساختار و روند | سطوح کلیدی | سناریوها | تصمیم و طرح معامله (ورود، حد ضرر، هدف‌ها، R:R، شرط فعال‌شدن، شرط باطل‌شدن) | محدودیت‌های این تحلیل.
+قالب پاسخ (فارسی، با تیترهای کوتاه): ساختار و روند | سطوح کلیدی | سناریوها | تصمیم و طرح معامله (ورود، حد ضرر، هدف‌ها، R:R، شرط فعال‌شدن، شرط باطل‌شدن) | محدودیت‌های این تحلیل.
+مهم: کل پاسخ حداکثر ۴۰۰ کلمه باشد تا جا برای JSON بماند.
 
-در پایان پاسخ، دقیقاً یک بلوک JSON با این قالب بده (فقط عدد بدون جداکننده؛ اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار؛ حمایت و مقاومت را همیشه بده):
+در پایان پاسخ، دقیقاً یک بلوک JSON کامل و بسته‌شده با این قالب بده. در JSON فقط عدد ساده با نقطه‌ی اعشار و بدون جداکننده‌ی هزارگان بنویس، کامنت یا توضیح نگذار. اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار. حمایت و مقاومت را همیشه بده:
 ${F}json
-{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0,"confidence":"low","trend":"up","support":[0,0],"resistance":[0,0],"invalidation":"یک جمله","summary":"یک یا دو جمله"}
+${SCHEMA}
 ${F}
 signal فقط buy یا sell یا none؛ confidence فقط low یا medium یا high؛ trend فقط up یا down یا range.`;
 $('prompt').value=DEF_PROMPT;
@@ -158,7 +165,8 @@ async function loadModels(){
   ids.sort();PV[p].models=ids;fillSel();st(`${ids.length} مدل دریافت شد. از «لیست مدل‌ها» انتخاب کنید. (برای تحلیل چارت باید مدل ورودی تصویر داشته باشد)`);
  }catch(e){st('خطا در دریافت لیست: '+e.message)}}
 
-let chart=null,cs=null,s50=null,s200=null,lines=[],D=null,loadedKey='',pr=2,RB='https://data-api.binance.vision';
+let chart=null,cs=null,s50=null,s200=null,lines=[],D=null,loadedKey='',pr=2,ACT=null;
+let RB='https://data-api.binance.vision',RBY='https://api.bybit.com';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fp=x=>Number.isFinite(x)?(x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toFixed(6)):'-';
 function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
@@ -166,23 +174,56 @@ function atr14(h,l,c){let a=0;const n=c.length;for(let i=1;i<n;i++){const tr=Mat
 const nC=()=>D.c.length-(D.x?0:1);
 const atrC=()=>{const n=nC();return atr14(D.h.slice(0,n),D.l.slice(0,n),D.c.slice(0,n))};
 
-async function klinesAll(sym,tf,total){
+/* ---------- منابع داده ---------- */
+const TFMS={'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'8h':288e5,'12h':432e5,'1d':864e5,'3d':2592e5,'1w':6048e5,'1M':26784e5};
+const BYIV={'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D','1w':'W','1M':'M'};
+const BB=['https://api.bybit.com','https://api.bytick.com'],BW=['wss://stream.bybit.com','wss://stream.bytick.com'];
+const srcList=()=>{const v=$('src').value;return v=='auto'?['binance','bybit-spot','bybit-linear']:[v]};
+const srcName=()=>ACT?(ACT.type=='binance'?'Binance':'Bybit '+ACT.cat):'-';
+
+async function histBinance(sym,tf,total){
  for(const b of['https://data-api.binance.vision','https://api.binance.com']){
   try{let out=[],end=Date.now()+86400000;
    while(out.length<total){
     const r=await fetch(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=1000&endTime=${end}`);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;
-    st(`دریافت کندل: ${out.length} از ${total}...`)}
-   RB=b;return out.slice(-total);
+    st(`Binance: دریافت کندل ${out.length} از ${total}...`)}
+   if(!out.length)throw new Error('empty');
+   RB=b;out=out.slice(-total);
+   return{rows:out.map(k=>({ms:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})),x:out[out.length-1][6]<Date.now()};
   }catch(e){}}
+ return null}
+async function histBybit(cat,sym,tf,total){
+ const iv=BYIV[tf];if(!iv)return null;
+ for(const b of BB){
+  try{let rows=[],end=Date.now()+86400000;
+   while(rows.length<total){
+    const r=await fetch(`${b}/v5/market/kline?category=${cat}&symbol=${sym}&interval=${iv}&limit=1000&end=${end}`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json();if(j.retCode!==0)throw new Error(j.retMsg||'bybit');
+    const a=j.result&&j.result.list;if(!a||!a.length)break;
+    const asc=a.slice().reverse().map(k=>({ms:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+    rows=asc.concat(rows);end=asc[0].ms-1;
+    st(`Bybit ${cat}: دریافت کندل ${rows.length} از ${total}...`);
+    if(a.length<1000)break}
+   if(!rows.length)throw new Error('empty');
+   RBY=b;rows=rows.slice(-total);
+   return{rows,x:rows[rows.length-1].ms+TFMS[tf]<=Date.now()};
+  }catch(e){}}
+ return null}
+async function loadHistory(sym,tf,total){
+ for(const s of srcList()){
+  let h=null;
+  if(s=='binance')h=await histBinance(sym,tf,total);
+  else h=await histBybit(s=='bybit-spot'?'spot':'linear',sym,tf,total);
+  if(h){ACT=s=='binance'?{type:'binance'}:{type:'bybit',cat:s=='bybit-spot'?'spot':'linear'};return h}}
  return null}
 
 /* ---------- داده‌ی زنده ---------- */
-let ws=null,wsTry=0,lastTick=0,liveTimer=null,liveKey='';
-const WSB=['wss://data-stream.binance.vision','wss://stream.binance.com:9443'];
+let ws=null,wsTry=0,lastTick=0,liveTimer=null,pingT=null,liveKey='';
 function setLive(ok,msg){const e=$('live');e.textContent=(ok?'🟢 ':'🔴 ')+msg;e.style.color=ok?'#4dd9c0':'#ff8a80'}
-function showLive(){if(!D)return;setLive(true,`${D.sym} ${D.tf} | ${fp(D.c[D.c.length-1])} | ${new Date().toLocaleTimeString('en-GB')}`)}
+function showLive(){if(!D)return;setLive(true,`${srcName()} | ${D.sym} ${D.tf} | ${fp(D.c[D.c.length-1])} | ${new Date().toLocaleTimeString('en-GB')}`)}
 function updEma(i){const k1=2/51,k2=2/201;
  if(i==0){D.e50[0]=D.c[0];D.e200[0]=D.c[0];return}
  D.e50[i]=D.c[i]*k1+D.e50[i-1]*(1-k1);D.e200[i]=D.c[i]*k2+D.e200[i-1]*(1-k2)}
@@ -196,34 +237,52 @@ function applyK(k){
  cs.update({time:T,open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]});
  s50.update({time:T,value:D.e50[i]});if(i>=200)s200.update({time:T,value:D.e200[i]})}
 async function pollOnce(n){
- if(!D)return;
- try{const r=await fetch(`${RB}/api/v3/klines?symbol=${D.sym}&interval=${D.tf}&limit=${n}`);
-  const a=await r.json();if(!Array.isArray(a))return;
-  a.forEach(k=>applyK({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:k[6]<Date.now()}));
+ if(!D||!ACT)return;
+ try{
+  if(ACT.type=='binance'){
+   const r=await fetch(`${RB}/api/v3/klines?symbol=${D.sym}&interval=${D.tf}&limit=${n}`);
+   const a=await r.json();if(!Array.isArray(a))return;
+   a.forEach(k=>applyK({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:k[6]<Date.now()}));
+  }else{
+   const r=await fetch(`${RBY}/v5/market/kline?category=${ACT.cat}&symbol=${D.sym}&interval=${BYIV[D.tf]}&limit=${n}`);
+   const j=await r.json();const a=j.result&&j.result.list;if(!a)return;
+   a.slice().reverse().forEach(k=>applyK({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:+k[0]+TFMS[D.tf]<=Date.now()}));
+  }
   lastTick=Date.now();showLive()}catch(e){}}
-function stopLive(){liveKey='';if(liveTimer)clearInterval(liveTimer);liveTimer=null;if(ws){ws.onclose=null;ws.onerror=null;try{ws.close()}catch(e){}ws=null}}
+function stopLive(){liveKey='';wsTry=0;if(liveTimer)clearInterval(liveTimer);liveTimer=null;if(pingT)clearInterval(pingT);pingT=null;
+ if(ws){ws.onclose=null;ws.onerror=null;try{ws.close()}catch(e){}ws=null}}
 function startLive(){
- stopLive();const key=D.sym+'|'+D.tf;liveKey=key;lastTick=Date.now();
+ stopLive();const key=D.sym+'|'+D.tf+'|'+srcName();liveKey=key;lastTick=Date.now();
  const open=()=>{
   if(liveKey!=key)return;
-  try{ws=new WebSocket(`${WSB[wsTry%2]}/ws/${D.sym.toLowerCase()}@kline_${D.tf}`)}catch(e){wsTry++;setTimeout(open,3000);return}
-  ws.onopen=()=>{pollOnce(10)};
-  ws.onmessage=ev=>{try{const m=JSON.parse(ev.data),k=m.k||(m.data&&m.data.k);if(!k)return;
-   applyK({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,x:k.x});lastTick=Date.now();showLive()}catch(e){}};
+  const bin=ACT.type=='binance';
+  const url=bin?`${['wss://data-stream.binance.vision','wss://stream.binance.com:9443'][wsTry%2]}/ws/${D.sym.toLowerCase()}@kline_${D.tf}`
+               :`${BW[wsTry%2]}/v5/public/${ACT.cat}`;
+  try{ws=new WebSocket(url)}catch(e){wsTry++;setTimeout(open,3000);return}
+  ws.onopen=()=>{
+   if(!bin){ws.send(JSON.stringify({op:'subscribe',args:[`kline.${BYIV[D.tf]}.${D.sym}`]}));
+    if(pingT)clearInterval(pingT);pingT=setInterval(()=>{try{ws.send('{"op":"ping"}')}catch(e){}},20000)}
+   pollOnce(10)};
+  ws.onmessage=ev=>{try{const m=JSON.parse(ev.data);
+   if(bin){const k=m.k||(m.data&&m.data.k);if(!k)return;applyK({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,x:k.x})}
+   else{if(!m.topic||!m.data||!String(m.topic).startsWith('kline.'))return;
+    m.data.forEach(d=>applyK({t:+d.start,o:+d.open,h:+d.high,l:+d.low,c:+d.close,v:+d.volume,x:!!d.confirm}))}
+   lastTick=Date.now();showLive()}catch(e){}};
   ws.onerror=()=>{try{ws.close()}catch(e){}};
-  ws.onclose=()=>{if(liveKey==key){setLive(false,'اتصال زنده قطع شد؛ تلاش دوباره...');wsTry++;setTimeout(open,3000)}}};
+  ws.onclose=()=>{if(pingT){clearInterval(pingT);pingT=null}
+   if(liveKey==key){setLive(false,'اتصال زنده قطع شد؛ تلاش دوباره... (REST پشتیبان فعال است)');wsTry++;setTimeout(open,3000)}}};
  open();
  liveTimer=setInterval(()=>{if(liveKey==key&&Date.now()-lastTick>10000)pollOnce(3)},5000)}
 
 async function loadChart(force){
  const sym=$('sym').value.trim().toUpperCase(),tf=$('tf').value,total=Math.min(20000,Math.max(300,parseInt($('total').value)||20000));
- const key=sym+'|'+tf+'|'+total;
+ const key=sym+'|'+tf+'|'+total+'|'+$('src').value;
  if(!force&&D&&loadedKey==key&&chart){showRecent();return true}
  stopLive();
- const K=await klinesAll(sym,tf,total);
- if(!K||K.length<300){st('داده دریافت نشد (نماد یا اینترنت، یا تاریخچه‌ی این تایم‌فریم کم است).');return false}
- const c=K.map(k=>+k[4]);
- D={sym,tf,t:K.map(k=>Math.floor(k[0]/1000)),ms:K.map(k=>k[0]),o:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c,v:K.map(k=>+k[5]),e50:ema(c,50),e200:ema(c,200),x:K[K.length-1][6]<Date.now()};
+ const H=await loadHistory(sym,tf,total);
+ if(!H||H.rows.length<300){st('داده دریافت نشد: نماد، تایم‌فریم (8h و 3d در Bybit نیست)، اینترنت/فیلترشکن، یا کمبود تاریخچه را بررسی کنید.');return false}
+ const R=H.rows,c=R.map(r=>r.c);
+ D={sym,tf,t:R.map(r=>Math.floor(r.ms/1000)),ms:R.map(r=>r.ms),o:R.map(r=>r.o),h:R.map(r=>r.h),l:R.map(r=>r.l),c,v:R.map(r=>r.v),e50:ema(c,50),e200:ema(c,200),x:H.x};
  loadedKey=key;const n=c.length,last=c[n-1];pr=last<0.1?6:last<10?4:2;
  const pf={type:'price',precision:pr,minMove:Math.pow(10,-pr)};
  const el=$('chart');el.innerHTML='';if(chart)chart.remove();lines=[];
@@ -236,7 +295,7 @@ async function loadChart(force){
  const lo={lineWidth:1,priceFormat:pf,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false};
  s50=chart.addLineSeries({...lo,color:'rgba(255,152,0,0.8)'});s50.setData(D.t.map((x,i)=>({time:x,value:D.e50[i]})));
  s200=chart.addLineSeries({...lo,color:'rgba(66,165,245,0.8)'});s200.setData(D.t.map((x,i)=>i>=200?{time:x,value:D.e200[i]}:{time:x}));
- showRecent();st(`چارت ${sym} ${tf} آماده است | ${n} کندل`);
+ showRecent();st(`چارت ${sym} ${tf} آماده است | منبع: ${srcName()} | ${n} کندل`);
  startLive();return true}
 
 function showRecent(){const n=D.c.length,N=Math.min(n-1,Math.max(30,parseInt($('aiN').value)||150));
@@ -256,7 +315,7 @@ function algoLevels(){
 function buildCtx(alg){
  const n=nC(),N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf),m=D.c.length-1;
  const fmt=i=>{const d=new Date(D.ms[i]).toISOString();return intraday?d.slice(0,16).replace('T',' '):d.slice(0,10)};
- let t=`\n\nاطلاعات چارت: نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل بسته‌شده‌ی ارسالی ${N} | قیمت لحظه‌ای ${D.c[m]} | آخرین کندل بسته‌شده: ${fmt(n-1)} با قیمت بسته ${D.c[n-1]} | EMA50 ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atrC().toFixed(pr)} | زمان حال UTC: ${new Date().toISOString().slice(0,16).replace('T',' ')}.`;
+ let t=`\n\nاطلاعات چارت: منبع ${srcName()} | نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل بسته‌شده‌ی ارسالی ${N} | قیمت لحظه‌ای ${D.c[m]} | آخرین کندل بسته‌شده: ${fmt(n-1)} با قیمت بسته ${D.c[n-1]} | EMA50 ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atrC().toFixed(pr)} | زمان حال UTC: ${new Date().toISOString().slice(0,16).replace('T',' ')}.`;
  if(!D.x)t+=`\nکندل ناتمام فعلی (${fmt(m)}): باز ${D.o[m].toFixed(pr)} | بالا ${D.h[m].toFixed(pr)} | پایین ${D.l[m].toFixed(pr)} | فعلی ${D.c[m].toFixed(pr)}`;
  t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
  if($('sendNum').checked){const rows=[];
@@ -291,28 +350,46 @@ async function callAI(prompt,img){
  const p=$('prov').value,key=cleanKey(),model=$('model').value.trim();
  if(!key)throw new Error('کلید API را وارد کنید');if(!model)throw new Error('مدل را انتخاب کنید');
  if(/[^\x21-\x7E]/.test(key))throw new Error(BADKEY);
- const dataUrl=`data:${img.mime};base64,${img.b64}`;
  if(p=='gemini'){
   if($('api').value=='interactions'){
-   const j=await post('https://generativelanguage.googleapis.com/v1beta/interactions',{'x-goog-api-key':key,'Api-Revision':'2026-05-20'},
-    {model,input:[{type:'text',text:prompt},{type:'image',data:img.b64,mime_type:img.mime}]});return extractGemini(j)}
-  const j=await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{'x-goog-api-key':key},
-   {contents:[{parts:[{text:prompt},{inline_data:{mime_type:img.mime,data:img.b64}}]}]});return extractGemini(j)}
+   const input=[{type:'text',text:prompt}];if(img)input.push({type:'image',data:img.b64,mime_type:img.mime});
+   const j=await post('https://generativelanguage.googleapis.com/v1beta/interactions',{'x-goog-api-key':key,'Api-Revision':'2026-05-20'},{model,input});return extractGemini(j)}
+  const parts=[{text:prompt}];if(img)parts.push({inline_data:{mime_type:img.mime,data:img.b64}});
+  const j=await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{'x-goog-api-key':key},{contents:[{parts}]});return extractGemini(j)}
  if(p=='groq'||p=='openrouter'){
   const url=p=='groq'?'https://api.groq.com/openai/v1/chat/completions':'https://openrouter.ai/api/v1/chat/completions';
-  const j=await post(url,{Authorization:'Bearer '+key},
-   {model,temperature:0.2,max_tokens:4000,messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:dataUrl}}]}]});
+  const content=[{type:'text',text:prompt}];if(img)content.push({type:'image_url',image_url:{url:`data:${img.mime};base64,${img.b64}`}});
+  const j=await post(url,{Authorization:'Bearer '+key},{model,temperature:0.2,max_tokens:4000,messages:[{role:'user',content}]});
   return extractOAI(j)}
  if(p=='claude'){
+  const content=[];if(img)content.push({type:'image',source:{type:'base64',media_type:img.mime,data:img.b64}});content.push({type:'text',text:prompt});
   const j=await post('https://api.anthropic.com/v1/messages',{'x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-   {model,max_tokens:4000,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:img.mime,data:img.b64}},{type:'text',text:prompt}]}]});
+   {model,max_tokens:4000,messages:[{role:'user',content}]});
   const t=(j.content||[]).filter(x=>x.type=='text').map(x=>x.text).join('\n');return t||JSON.stringify(j).slice(0,1500)}
  throw new Error('ارائه‌دهنده نامعتبر')}
 
-function parseSignal(t){
- let m=t.match(/```json\s*([\s\S]*?)```/i),s=m?m[1]:null;
- if(!s){const a=t.lastIndexOf('{"signal"');if(a>=0)s=t.slice(a,t.indexOf('}',a)+1)}
- if(!s)return null;try{return JSON.parse(s)}catch(e){return null}}
+/* ---------- تجزیه‌ی مقاوم JSON ---------- */
+function norm(s){return String(s).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[“”«»]/g,'"').replace(/٫/g,'.').replace(/،/g,',')}
+function objects(t){const out=[];
+ for(let i=0;i<t.length;i++){if(t[i]!='{')continue;let d=0,ins=false,es=false;
+  for(let j=i;j<t.length;j++){const c=t[j];
+   if(ins){if(es)es=false;else if(c=='\\')es=true;else if(c=='"')ins=false;continue}
+   if(c=='"')ins=true;else if(c=='{')d++;else if(c=='}'){d--;if(d==0){out.push(t.slice(i,j+1));i=j;break}}}}
+ return out}
+function tryParse(s){
+ try{return JSON.parse(s)}catch(e){}
+ try{return JSON.parse(s.replace(/\/\/[^\n]*/g,'').replace(/,\s*([}\]])/g,'$1').replace(/(\d),(\d{3})(?=\D)/g,'$1$2'))}catch(e){}
+ return null}
+function parseSignal(t0){
+ const t=norm(t0),os=objects(t);
+ for(let i=os.length-1;i>=0;i--){const o=tryParse(os[i]);if(o&&typeof o=='object'&&o.signal!==undefined)return o}
+ const last=re=>{const r=new RegExp(re,'gi');let m,l=null;while((m=r.exec(t)))l=m;return l};
+ const sm=last('"?signal"?\\s*[:=]\\s*"?(buy|sell|none)');if(!sm)return null;
+ const num=k=>{const m=last('"?'+k+'"?\\s*[:=]\\s*"?(-?\\d+(?:\\.\\d+)?)');return m?+m[1]:null};
+ const arr=k=>{const m=last('"?'+k+'"?\\s*[:=]\\s*\\[([^\\]]*)\\]');return m?m[1].split(/[,\s]+/).map(Number).filter(Number.isFinite):[]};
+ const str=(k,re)=>{const m=last('"?'+k+'"?\\s*[:=]\\s*"?('+re+')');return m?m[1].toLowerCase():null};
+ return{signal:sm[1].toLowerCase(),entry:num('entry'),sl:num('sl'),tp1:num('tp1'),tp2:num('tp2'),
+  confidence:str('confidence','low|medium|high'),trend:str('trend','up|down|range'),support:arr('support'),resistance:arr('resistance')}}
 
 function clearLines(){if(cs){lines.forEach(l=>{try{cs.removePriceLine(l)}catch(e){}});cs.setMarkers([])}lines=[]}
 function addLine(p,col,title,style){if(Number.isFinite(p))lines.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}))}
@@ -345,7 +422,7 @@ function render(s,alg,text){
  h+=`حمایت (${src}): ${sup.slice(0,3).map(x=>`<span class="chip cs">${fp(x)}</span>`).join('')||'-'}<br>مقاومت (${src}): ${res.slice(0,3).map(x=>`<span class="chip cr">${fp(x)}</span>`).join('')||'-'}<br>`;
  if(s&&s.invalidation)h+=`شرط باطل‌شدن: ${esc(s.invalidation)}<br>`;
  if(s&&s.summary)h+=`خلاصه: ${esc(s.summary)}<br>`;
- if(!s)h+=`<span class="warn">JSON پایانی از پاسخ خوانده نشد؛ فقط سطوح خودکار رسم شد. متن کامل را ببینید.</span><br>`;
+ if(!s)h+=`<span class="warn">JSON از پاسخ مدل استخراج نشد (حتی بعد از تلاش اصلاح). احتمالاً پاسخ به‌خاطر محدودیت توکن نیمه‌تمام ماند یا مدل قالب را رعایت نکرد. مدل دیگری را امتحان کنید یا متن کامل را بخوانید.</span><br>`;
  if(warn)h+=`<span class="warn">${warn}</span><br>`;
  h+=`<span class="sm">تحلیل هوش مصنوعی پیش‌بینی نیست و هر بار ممکن است متفاوت باشد. ریسک هر معامله را کم نگه دارید.</span>`;
  h+=`<details><summary>متن کامل تحلیل</summary><div id="out"></div></details></div></div>`;
@@ -360,7 +437,15 @@ async function go(){
   st('آماده‌سازی تصویر...');const img=await getImage();
   st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}...`);
   const text=await callAI($('prompt').value+buildCtx(alg),img);
-  render(parseSignal(text),alg,text);st('انجام شد.');
+  let s=parseSignal(text),full=text;
+  if(!s){
+   st('JSON خوانده نشد؛ درخواست اصلاح (فقط JSON)...');
+   try{
+    const rp=`از تحلیل زیر فقط و فقط یک شیء JSON معتبر و کامل با دقیقاً همین قالب بساز (بدون متن اضافه، بدون کامنت، اعداد ساده با نقطه‌ی اعشار و بدون جداکننده‌ی هزارگان). اگر در تحلیل سیگنال مشخصی نبود signal را none و entry و sl و tp1 و tp2 را null بگذار.\nقالب: ${SCHEMA}\nقیمت لحظه‌ای: ${D.c[D.c.length-1]}\n\nتحلیل:\n${text.slice(-7000)}`;
+    const t2=await callAI(rp,null);s=parseSignal(t2);full=text+'\n\n— — — (خروجی مرحله‌ی اصلاح JSON) — — —\n'+t2;
+   }catch(e){}
+  }
+  render(s,alg,full);st('انجام شد.');
  }catch(e){st('خطا: '+e.message+' | مدل باید ورودی تصویر داشته باشد؛ در صورت خطای شبکه/CORS ارائه‌دهنده یا مدل را عوض کنید.')}
 }
 $('bLoad').onclick=()=>loadChart(true);$('bGo').onclick=go;$('bModels').onclick=loadModels;
