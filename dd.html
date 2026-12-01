@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<body style="background:#111;color:#ddd;font:11px monospace;padding:6px">
+<pre id="o">شروع...</pre>
+<script>
+const SYMS=['BTCUSDT','ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','LINKUSDT','LTCUSDT'];
+const TFS=['4h','12h','1d'],TOTAL=6000,ATRP=14,STOPK=2,TGT=3,MAXB=60,COST=0.0014,RISK=0.01,MC=1000;
+const o=document.getElementById('o');const log=t=>o.textContent+='\n'+t;
+
+async function get(SYM,INT){
+ for(const b of['https://data-api.binance.vision','https://api.binance.com']){
+  try{let out=[],end=Date.now();
+   while(out.length<TOTAL){
+    const r=await fetch(`${b}/api/v3/klines?symbol=${SYM}&interval=${INT}&limit=1000&endTime=${end}`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;}
+   if(out.length&&out[out.length-1][6]>Date.now())out.pop();
+   return out.slice(-TOTAL);
+  }catch(e){}
+ }return null}
+
+function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
+function atr(h,l,c,p){const r=[0];let a=0;for(let i=1;i<c.length;i++){
+ const tr=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));
+ a=i<=p?(a*(i-1)+tr)/i:(a*(p-1)+tr)/p;r.push(a)}return r}
+function donch(N,reg){return(D,i)=>{let hh=-1e18,ll=1e18;
+ for(let k=i-N;k<i;k++){hh=Math.max(hh,D.h[k]);ll=Math.min(ll,D.l[k])}
+ if(D.c[i]>hh&&(!reg||D.c[i]>D.E[i]))return 1;
+ if(D.c[i]<ll&&(!reg||D.c[i]<D.E[i]))return -1;return 0}}
+const STRATS=[['Brk40+E200',donch(40,true)],['Brk55',donch(55,false)]];
+
+function run(D,sig,K,sym){
+ const{h,l,c,op,A}=D,n=c.length,T=[];
+ for(let i=210;i<n-2;i++){
+  const s=sig(D,i);if(!s)continue;
+  const en=op[i+1],rk=STOPK*A[i];if(!(rk>0))continue;
+  const st=en-s*rk,tg=en+s*TGT*rk;let r=null,j=i+1;
+  for(;j<=Math.min(i+MAXB,n-1);j++){
+   if(s==1){if(l[j]<=st){r=-1;break}if(h[j]>=tg){r=TGT;break}}
+   else{if(h[j]>=st){r=-1;break}if(l[j]<=tg){r=TGT;break}}}
+  if(r===null){j=Math.min(i+MAXB,n-1);r=(c[j]-en)*s/rk}
+  T.push({sym,r:r-COST*en/rk,t0:K[i+1][0],t1:K[j][6]});i=j}
+ return T}
+
+const DAY=864e5;
+function dd(T){
+ const S=[...T].sort((a,b)=>a.t1-b.t1);
+ let cum=0,pk=0,pkT=S.length?S[0].t0:0,mdR=0,uw=0,e=1,pe=1,mdP=0,cs=0,ms=0,worst=0;
+ for(const t of S){cum+=t.r;e*=Math.max(0,1+RISK*t.r);worst=Math.min(worst,t.r);
+  if(cum>pk){pk=cum;pkT=t.t1}
+  mdR=Math.max(mdR,pk-cum);uw=Math.max(uw,(t.t1-pkT)/DAY);
+  if(e>pe)pe=e;mdP=Math.max(mdP,(pe-e)/pe);
+  if(t.r<=0){cs++;ms=Math.max(ms,cs)}else cs=0}
+ return{mdR,uw,mdP,ms,worst,end:e}}
+function conc(T){const E=[];for(const t of T){E.push([t.t0,1]);E.push([t.t1,-1])}
+ E.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let c=0,m=0;for(const x of E){c+=x[1];m=Math.max(m,c)}return m}
+function mc(T){const r=T.map(t=>t.r),M=[];
+ for(let k=0;k<MC;k++){for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]]}
+  let e=1,p=1,m=0;for(const x of r){e*=Math.max(0,1+RISK*x);if(e>p)p=e;m=Math.max(m,(p-e)/p)}M.push(m)}
+ M.sort((a,b)=>a-b);return{med:M[Math.floor(MC*0.5)],p95:M[Math.floor(MC*0.95)]}}
+const pc=x=>(100*x).toFixed(0)+'٪';
+
+(async()=>{
+ const ALL={};for(const tf of TFS)for(const[nm]of STRATS)ALL[tf+'|'+nm]=[];
+ for(const sym of SYMS)for(const tf of TFS){
+  log(sym+' '+tf);const K=await get(sym,tf);if(!K||K.length<400)continue;
+  const D={op:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c:K.map(k=>+k[4])};
+  D.E=ema(D.c,200);D.A=atr(D.h,D.l,D.c,ATRP);
+  for(const[nm,sig]of STRATS)ALL[tf+'|'+nm].push(...run(D,sig,K,sym.replace('USDT','')))}
+ let t=`\nسبد ۹ ارزی، ریسک ${RISK*100}٪ هر معامله. R-افت = قله تا دره بر حسب R\nTF  استراتژی   |  n  برد  avgR | افتR  افت٪  رشته‌ضرر  زیرقله(روز)  بدترین | هم‌زمان | MCمیانه MC95%\n`;
+ for(const k in ALL){const T=ALL[k];if(!T.length)continue;const[tf,nm]=k.split('|');
+  const d=dd(T),m=mc(T),w=T.filter(x=>x.r>0).length/T.length,a=T.reduce((s,x)=>s+x.r,0)/T.length;
+  t+=`${tf.padEnd(4)}${nm.padEnd(11)}|${String(T.length).padStart(4)} ${pc(w)} ${(a>=0?'+':'')+a.toFixed(2)} | ${d.mdR.toFixed(1).padStart(5)} ${pc(d.mdP).padStart(4)} ${String(d.ms).padStart(5)} ${String(Math.round(d.uw)).padStart(8)} ${d.worst.toFixed(1).padStart(6)} | ${String(conc(T)).padStart(3)} | ${pc(m.med)} ${pc(m.p95)}\n`}
+ t+=`\nتفکیک هر ارز (Brk40+E200، 1d و 12h): n | برد | افتR | رشته‌ضرر\n`;
+ for(const tf of['12h','1d']){t+=`-- ${tf}\n`;const T=ALL[tf+'|Brk40+E200'];
+  for(const s of[...new Set(T.map(x=>x.sym))]){const X=T.filter(x=>x.sym==s),d=dd(X);
+   t+=`${s.padEnd(5)} ${String(X.length).padStart(3)} ${pc(X.filter(x=>x.r>0).length/X.length)} ${d.mdR.toFixed(1).padStart(5)} ${d.ms}\n`}}
+ log(t)})();
+</script>
