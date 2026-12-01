@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تحلیل چارت با هوش مصنوعی</title>
+<style>
+body{background:#0e1117;color:#d7dbe0;font:13px sans-serif;margin:0;padding:8px}
+details{background:#161b22;border-radius:8px;padding:8px;margin-bottom:8px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
+label{display:flex;flex-direction:column;font-size:11px;color:#9aa4b2;gap:2px}
+input,select,textarea{background:#0e1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:5px;font-size:13px}
+textarea{width:100%;box-sizing:border-box;height:200px;font-size:12px}
+input[type=checkbox]{width:20px;height:20px}
+button{background:#2962ff;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;margin:4px 4px 0 0}
+button.s{background:#30363d}
+#chart{width:100%;height:420px}
+#out,#st{background:#161b22;border-radius:8px;padding:10px;margin:8px 0;line-height:1.8;white-space:pre-wrap}
+.w{color:#ffb74d}
+</style>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head><body>
+<details open><summary>تنظیمات</summary>
+<div class="g">
+ <label>نماد<input id="sym" value="BTCUSDT"></label>
+ <label>تایم‌فریم<select id="tf"><option>1h</option><option>2h</option><option selected>4h</option><option>6h</option><option>12h</option><option>1d</option></select></label>
+ <label>تعداد کندل روی چارت<input id="cnt" type="number" value="120"></label>
+ <label>مدل Gemini<input id="model" value="gemini-2.5-flash"></label>
+ <label>نوع API<select id="api"><option value="interactions">Interactions (جدید)</option><option value="generate">generateContent (قدیمی)</option></select></label>
+ <label>ارسال ۳۰ کندل آخر به‌صورت عددی<input id="sendNum" type="checkbox" checked></label>
+ <label>کلید API (فقط Gemini)<input id="key" type="password" placeholder="AIza..." autocomplete="off"></label>
+ <label>ذخیره‌ی کلید در همین مرورگر<input id="remember" type="checkbox"></label>
+ <label>یا عکس خودتان<input id="file" type="file" accept="image/*"></label>
+</div>
+<label>پرامپت (قابل ویرایش)<textarea id="prompt"></textarea></label>
+<button id="bLoad" class="s">۱) دریافت چارت</button>
+<button id="bGo">۲) تحلیل با هوش مصنوعی</button>
+</details>
+<div id="st">آماده.</div>
+<div id="chart" dir="ltr"></div>
+<div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);
+const F='`'.repeat(3);
+const DEF_PROMPT=`تو یک تحلیلگر تکنیکال محتاط هستی. فقط بر اساس تصویر چارت و اطلاعات متنی ضمیمه تحلیل کن و چیزی را که در داده نیست حدس نزن.
+
+۱) روند غالب و دلیلش
+۲) ۲ تا ۳ سطح حمایت و ۲ تا ۳ سطح مقاومت مهم با قیمت تقریبی
+۳) دو سناریوی صعودی و نزولی با احتمال نسبی کیفی (کم، متوسط، زیاد)
+۴) سیگنال: «خرید»، «فروش» یا «بدون معامله». اگر مطمئن نیستی «بدون معامله» بنویس.
+در صورت سیگنال بگو: نقطه ورود و شرط آن، حد ضرر و منطق آن، هدف اول و دوم، نسبت ریسک به ریوارد (حداقل ۱ به ۱٫۵) و شرط باطل‌شدن سناریو.
+
+قوانین: حد ضرر پشت یک سطح ساختاری باشد. هیچ تضمینی نده و درصد دقت ادعا نکن. اگر به اطلاعات بیشتری نیاز است (مثلاً تایم‌فریم بالاتر) بنویس.
+
+در پایان پاسخ، دقیقاً یک بلوک JSON با این قالب بده (اعداد بدون جداکننده؛ اگر سیگنال نداری مقادیر را null بگذار):
+${F}json
+{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0}
+${F}
+signal فقط یکی از buy، sell یا none باشد.`;
+$('prompt').value=DEF_PROMPT;
+try{const k=localStorage.getItem('ai_key');if(k){$('key').value=k;$('remember').checked=true}}catch(e){}
+
+let chart=null,cs=null,lines=[],ctxText='',lastClose=null;
+const st=t=>$('st').textContent=t;
+function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
+
+async function klines(sym,tf,lim){
+ for(const b of['https://data-api.binance.vision','https://api.binance.com']){
+  try{const r=await fetch(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=${Math.min(1000,lim)}`);
+   if(!r.ok)throw new Error('HTTP '+r.status);const a=await r.json();
+   if(a.length&&a[a.length-1][6]>Date.now())a.pop();return a}catch(e){}}
+ return null}
+
+async function loadChart(){
+ const sym=$('sym').value.trim().toUpperCase(),tf=$('tf').value,cnt=Math.min(300,Math.max(50,parseInt($('cnt').value)||120));
+ st('دریافت داده...');const K=await klines(sym,tf,cnt+250);
+ if(!K||K.length<cnt){st('داده دریافت نشد.');return false}
+ const c=K.map(k=>+k[4]),e50=ema(c,50),e200=ema(c,200),from=K.length-cnt;
+ const T=i=>Math.floor(K[i][0]/1000);
+ const el=$('chart');el.innerHTML='';if(chart)chart.remove();lines=[];
+ chart=LightweightCharts.createChart(el,{width:el.clientWidth,height:420,
+  layout:{background:{color:'#0e1117'},textColor:'#9aa4b2'},
+  grid:{vertLines:{color:'#161b22'},horzLines:{color:'#161b22'}},
+  rightPriceScale:{borderColor:'#30363d'},timeScale:{borderColor:'#30363d',timeVisible:true,rightOffset:6}});
+ const last=c[c.length-1],pr=last<0.1?6:last<10?4:2,pf={type:'price',precision:pr,minMove:Math.pow(10,-pr)};
+ cs=chart.addCandlestickSeries({priceFormat:pf,upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+ const rows=[];for(let i=from;i<K.length;i++)rows.push({time:T(i),open:+K[i][1],high:+K[i][2],low:+K[i][3],close:c[i]});
+ cs.setData(rows);
+ const lo={lineWidth:1,priceFormat:pf,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false};
+ chart.addLineSeries({...lo,color:'#ff9800'}).setData(rows.map((r,j)=>({time:r.time,value:e50[from+j]})));
+ chart.addLineSeries({...lo,color:'#42a5f5'}).setData(rows.map((r,j)=>({time:r.time,value:e200[from+j]})));
+ chart.timeScale().fitContent();lastClose=last;
+ const tail=K.slice(-30).map(k=>`${new Date(k[0]).toISOString().slice(0,16).replace('T',' ')} O${(+k[1]).toPrecision(7)} H${(+k[2]).toPrecision(7)} L${(+k[3]).toPrecision(7)} C${(+k[4]).toPrecision(7)}`).join('\n');
+ ctxText=`\n\nاطلاعات چارت: نماد ${sym} | تایم‌فریم ${tf} | تعداد کندل ${cnt} | آخرین قیمت (بسته‌شده) ${last} | خط نارنجی EMA50 و خط آبی EMA200.`+
+  ($('sendNum').checked?`\n۳۰ کندل آخر (زمان UTC):\n${tail}`:'');
+ st(`چارت ${sym} ${tf} آماده است. آخرین قیمت: ${last}`);return true}
+
+function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
+async function getImage(){
+ const f=$('file').files[0];
+ if(f){const d=await readFile(f);return{b64:d.split(',')[1],mime:f.type||'image/png'}}
+ if(!chart&&!(await loadChart()))throw new Error('چارت آماده نیست');
+ const cv=chart.takeScreenshot();return{b64:cv.toDataURL('image/png').split(',')[1],mime:'image/png'}}
+
+function collectText(o,out){if(o==null)return;if(typeof o=='string')return;
+ if(Array.isArray(o)){o.forEach(x=>collectText(x,out));return}
+ for(const k in o){if(k=='text'&&typeof o[k]=='string')out.push(o[k]);else collectText(o[k],out)}}
+function extract(j){
+ if(typeof j.output_text=='string')return j.output_text;
+ const out=[];collectText(j,out);return out.length?out.join('\n'):JSON.stringify(j,null,1)}
+
+async function callAI(prompt,img){
+ const key=$('key').value.trim(),model=$('model').value.trim();
+ if(!key)throw new Error('کلید API را وارد کنید');
+ let url,headers,body;
+ if($('api').value=='interactions'){
+  url='https://generativelanguage.googleapis.com/v1beta/interactions';
+  headers={'x-goog-api-key':key,'Content-Type':'application/json','Api-Revision':'2026-05-20'};
+  body={model,input:[{type:'text',text:prompt},{type:'image',data:img.b64,mime_type:img.mime}]};
+ }else{
+  url=`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  headers={'x-goog-api-key':key,'Content-Type':'application/json'};
+  body={contents:[{parts:[{text:prompt},{inline_data:{mime_type:img.mime,data:img.b64}}]}]};
+ }
+ const r=await fetch(url,{method:'POST',headers,body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(`خطا ${r.status}: ${(j.error&&j.error.message)||JSON.stringify(j).slice(0,300)}`);
+ return extract(j)}
+
+function parseSignal(t){
+ let m=t.match(/```json\s*([\s\S]*?)```/i),s=m?m[1]:null;
+ if(!s){const a=t.lastIndexOf('{"signal"');if(a>=0)s=t.slice(a,t.indexOf('}',a)+1)}
+ if(!s)return null;try{return JSON.parse(s)}catch(e){return null}}
+
+function drawLevels(s){
+ lines.forEach(l=>cs.removePriceLine(l));lines=[];
+ if(!s||s.signal=='none'||!s.entry)return'سیگنال: بدون معامله (یا سطح مشخص نشد).';
+ const e=+s.entry,sl=+s.sl,t1=+s.tp1,t2=+s.tp2;
+ const buy=s.signal=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
+ if(!ok)return'⚠ سطوح JSON با جهت سیگنال نمی‌خواند؛ رسم نشد. (متن پاسخ را بررسی کنید)';
+ const add=(p,col,title,style)=>{if(Number.isFinite(p))lines.push(cs.createPriceLine({price:p,color:col,lineWidth:1,lineStyle:style,axisLabelVisible:true,title}))};
+ add(e,'#c9d1d9','ورود',1);add(sl,'#ef5350','حد ضرر',0);add(t1,'#26a69a','هدف۱',0);add(t2,'#26a69a','هدف۲',2);
+ const rr=Math.abs(t1-e)/Math.abs(e-sl);
+ return`سیگنال: ${buy?'خرید':'فروش'} | ورود ${e} | حد ضرر ${sl} | هدف۱ ${t1}${Number.isFinite(t2)?' | هدف۲ '+t2:''} | R:R تا هدف۱ ≈ ${rr.toFixed(2)}`}
+
+async function go(){
+ try{
+  try{if($('remember').checked)localStorage.setItem('ai_key',$('key').value.trim());else localStorage.removeItem('ai_key')}catch(e){}
+  $('out').textContent='';st('آماده‌سازی تصویر...');
+  if(!$('file').files[0])await loadChart();
+  const img=await getImage();st('در حال تحلیل...');
+  const text=await callAI($('prompt').value+ctxText,img);
+  const sig=parseSignal(text),info=drawLevels(sig);
+  $('out').textContent=text+'\n\n— — —\n'+info+'\n(تحلیل هوش مصنوعی پیش‌بینی نیست؛ ریسک هر معامله را کم نگه دارید.)';
+  st('انجام شد.');
+ }catch(e){st('خطا: '+e.message);$('out').textContent='اگر خطای شبکه/CORS دیدید، نوع API را به «generateContent (قدیمی)» تغییر دهید یا مدل را عوض کنید.'}
+}
+$('bLoad').onclick=loadChart;$('bGo').onclick=go;
+window.addEventListener('resize',()=>{if(chart)chart.applyOptions({width:$('chart').clientWidth})});
+loadChart();
+</script></body></html>
