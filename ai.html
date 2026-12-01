@@ -8,12 +8,13 @@ details{background:#161b22;border-radius:8px;padding:8px;margin-bottom:8px}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0}
 label{display:flex;flex-direction:column;font-size:11px;color:#9aa4b2;gap:2px}
 input,select,textarea{background:#0e1117;color:#eee;border:1px solid #30363d;border-radius:4px;padding:5px;font-size:13px}
-textarea{width:100%;box-sizing:border-box;height:220px;font-size:12px}
+textarea{width:100%;box-sizing:border-box;height:260px;font-size:12px}
 input[type=checkbox]{width:20px;height:20px}
 button{background:#2962ff;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;margin:4px 4px 0 0}
 button.s{background:#30363d}
 #chart{width:100%;height:440px}
 #st{background:#161b22;border-radius:8px;padding:8px;margin:8px 0}
+#live{padding:4px 8px;font-size:12px;direction:ltr;text-align:left}
 .card{background:#161b22;border:1px solid #30363d;border-radius:12px;overflow:hidden;margin:8px 0}
 .ch{padding:10px 14px;font-size:18px;font-weight:bold;display:flex;justify-content:space-between;align-items:center}
 .buy{background:#0f3d36;color:#4dd9c0}.sell{background:#4a1f1f;color:#ff8a80}.none{background:#2a2f3a;color:#c9d1d9}
@@ -61,20 +62,47 @@ button.s{background:#30363d}
 <button id="bGo">۲) تحلیل با هوش مصنوعی</button>
 </details>
 <div id="st">آماده.</div>
+<div id="live">—</div>
 <div id="chart" dir="ltr"></div>
 <div id="card"></div>
 <script>
 const $=id=>document.getElementById(id);
 const F='`'.repeat(3);
-const DEF_PROMPT=`تو یک تحلیلگر تکنیکال محتاط هستی. فقط بر اساس تصویر چارت و داده‌ی متنی ضمیمه تحلیل کن و چیزی را که در داده نیست حدس نزن.
+const DEF_PROMPT=`نقش: تو یک تحلیلگر ارشد تکنیکال بازار کریپتو با رویکرد کاملاً ریسک‌محور هستی. هدف اول حفظ سرمایه است. «بدون معامله» یک خروجی کاملاً معتبر و اغلب بهترین خروجی است؛ مجبور نیستی سیگنال بدهی.
 
-۱) روند غالب و دلیلش
-۲) ۲ تا ۳ سطح حمایت و ۲ تا ۳ سطح مقاومت مهم (می‌توانی از «سطوح محاسبه‌شده‌ی خودکار» کمک بگیری، ولی قضاوت با خودت است)
-۳) دو سناریوی صعودی و نزولی با احتمال نسبی کیفی
-۴) سیگنال: «خرید»، «فروش» یا «بدون معامله». اگر مطمئن نیستی «بدون معامله» بنویس.
-در صورت سیگنال: نقطه ورود و شرط آن، حد ضرر و منطق آن، هدف اول و دوم، نسبت ریسک به ریوارد (حداقل ۱ به ۱٫۵) و شرط باطل‌شدن.
+ورودی‌ها:
+۱) تصویر چارت کندل‌استیک با EMA50 (نارنجی) و EMA200 (آبی).
+۲) داده‌ی متنی: کندل‌های بسته‌شده (زمان UTC | باز | بالا | پایین | بسته | حجم)، قیمت لحظه‌ای، کندل ناتمام فعلی، ATR14، مقدار EMAها و سطوح محاسبه‌شده‌ی خودکار.
 
-قوانین: حد ضرر پشت یک سطح ساختاری باشد. هیچ تضمینی نده و درصد دقت ادعا نکن. اگر به اطلاعات بیشتری نیاز است (مثلاً تایم‌فریم بالاتر) بنویس.
+اصول سخت‌گیرانه:
+- فقط از داده‌ی همین پیام استفاده کن. خبر، فاندامنتال، تایم‌فریم دیگر یا قیمتی که در داده نیست را حدس نزن.
+- تحلیل ساختار را روی کندل‌های بسته‌شده انجام بده. کندل ناتمام فقط برای دانستن موقعیت قیمت لحظه‌ای است و نباید تنها دلیل سیگنال باشد.
+- اگر تصویر و اعداد تعارض داشتند، اعداد معتبرند.
+- همه‌ی قیمت‌هایی که می‌نویسی باید در محدوده‌ی واقعی داده باشند و با قیمت لحظه‌ای سازگار.
+
+روش تحلیل (به ترتیب):
+الف) ساختار بازار: سقف و کف‌های متوالی (HH/HL/LH/LL)، آخرین شکست ساختار (BOS) یا تغییر رفتار (CHoCH) و محل آن.
+ب) روند و مومنتوم: موقعیت قیمت نسبت به EMA50 و EMA200، شیب آن‌ها، فاصله‌ی قیمت از EMA بر حسب ATR، و اینکه بازار در فاز روند است یا رنج.
+ج) سطوح: حمایت و مقاومت را به‌صورت «منطقه» بسنج، نه خط دقیق. به تعداد برخوردها، شدت واکنش‌ها و هم‌پوشانی با EMA یا سطوح خودکار توجه کن.
+د) نوسان و حجم: ATR، انبساط یا انقباض نوسان، و اینکه حجم حرکت اخیر را تأیید می‌کند یا واگرا است.
+هـ) کندل‌ها: فقط الگوهای معنادار در سطوح مهم (پین‌بار، انگالفینگ، رد قیمت، کندل انفجاری)؛ الگوی بی‌ارتباط با سطح را نادیده بگیر.
+و) سناریوها: یک سناریوی صعودی و یک سناریوی نزولی، هرکدام با شرط فعال‌شدن و شرط باطل‌شدن مشخص و احتمال نسبی کیفی (کم، متوسط، زیاد).
+
+چک‌لیست تأییدیه (فقط موارد برقرار را بشمار): ۱) ساختار هم‌جهت ۲) EMAها هم‌جهت ۳) قیمت در یا نزدیک یک منطقه‌ی مهم ۴) کندل تأییدکننده ۵) حجم یا مومنتوم حمایت‌کننده ۶) فضای کافی تا سطح مقابل برای R:R حداقل ۱ به ۱٫۵.
+- سیگنال فقط با حداقل ۴ تأییدیه.
+- اعتماد «زیاد» فقط با حداقل ۵ تأییدیه هم‌راستا؛ در بیشتر موارد «متوسط» یا «کم» صادقانه‌تر است.
+- سیگنال ضدروند فقط با اعتماد «کم» و ذکر صریح ریسک آن.
+
+قوانین طراحی معامله:
+- ورود: قیمت دقیق به‌همراه نوع آن (پولبک به منطقه، شکست با بسته‌شدن کندل، یا بازار) و شرط فعال‌شدن. ورود نباید بیش از ۲ ATR از قیمت لحظه‌ای فاصله داشته باشد.
+- حد ضرر: پشت آخرین سوینگ یا منطقه‌ی ساختاری مرتبط، به‌علاوه‌ی بافر ۰٫۲ تا ۰٫۵ ATR. فاصله‌ی ورود تا حد ضرر بین ۰٫۵ و ۳ ATR باشد.
+- اهداف: روی سطوح واقعی مقابل. هدف اول حداقل R:R برابر ۱٫۵ و هدف دوم سطح بعدی. اگر مانع مهمی میان ورود و هدف اول هست آن را ذکر کن.
+- «بدون معامله» اگر: بازار رنج و بی‌جهت میان EMAها است، قیمت وسط دو سطح و دور از هر منطقه‌ی معتبر است، کندل انفجاری اخیر هنوز نشسته نشده، ساختار و EMA تعارض دارند، یا R:R کمتر از ۱٫۵ است. در این حالت بگو چه شرایطی باید ایجاد شود تا سیگنال معتبر شود.
+- هیچ تضمینی نده، درصد دقت یا احتمال عددی ادعا نکن.
+
+خودبازبینی پیش از پاسخ: بررسی کن که ۱) جهت با ترتیب قیمت‌ها می‌خواند (خرید: حد ضرر کمتر از ورود و ورود کمتر از هدف؛ فروش: برعکس) ۲) فاصله‌ها بر حسب ATR در بازه‌ی مجاز است ۳) R:R محاسبه‌شده درست است ۴) اگر هر شرطی نقض شد، سیگنال را به «بدون معامله» تغییر بده.
+
+قالب پاسخ (فارسی، کوتاه، با تیترهای کوتاه): ساختار و روند | سطوح کلیدی | سناریوها | تصمیم و طرح معامله (ورود، حد ضرر، هدف‌ها، R:R، شرط فعال‌شدن، شرط باطل‌شدن) | محدودیت‌های این تحلیل.
 
 در پایان پاسخ، دقیقاً یک بلوک JSON با این قالب بده (فقط عدد بدون جداکننده؛ اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار؛ حمایت و مقاومت را همیشه بده):
 ${F}json
@@ -130,33 +158,72 @@ async function loadModels(){
   ids.sort();PV[p].models=ids;fillSel();st(`${ids.length} مدل دریافت شد. از «لیست مدل‌ها» انتخاب کنید. (برای تحلیل چارت باید مدل ورودی تصویر داشته باشد)`);
  }catch(e){st('خطا در دریافت لیست: '+e.message)}}
 
-let chart=null,cs=null,lines=[],D=null,loadedKey='',pr=2;
+let chart=null,cs=null,s50=null,s200=null,lines=[],D=null,loadedKey='',pr=2,RB='https://data-api.binance.vision';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fp=x=>Number.isFinite(x)?(x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toFixed(6)):'-';
 function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
 function atr14(h,l,c){let a=0;const n=c.length;for(let i=1;i<n;i++){const tr=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));a=i<=14?(a*(i-1)+tr)/i:(a*13+tr)/14}return a}
+const nC=()=>D.c.length-(D.x?0:1);
+const atrC=()=>{const n=nC();return atr14(D.h.slice(0,n),D.l.slice(0,n),D.c.slice(0,n))};
 
 async function klinesAll(sym,tf,total){
  for(const b of['https://data-api.binance.vision','https://api.binance.com']){
-  try{let out=[],end=Date.now();
+  try{let out=[],end=Date.now()+86400000;
    while(out.length<total){
     const r=await fetch(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=1000&endTime=${end}`);
     if(!r.ok)throw new Error('HTTP '+r.status);
     const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;
     st(`دریافت کندل: ${out.length} از ${total}...`)}
-   if(out.length&&out[out.length-1][6]>Date.now())out.pop();
-   return out.slice(-total);
+   RB=b;return out.slice(-total);
   }catch(e){}}
  return null}
+
+/* ---------- داده‌ی زنده ---------- */
+let ws=null,wsTry=0,lastTick=0,liveTimer=null,liveKey='';
+const WSB=['wss://data-stream.binance.vision','wss://stream.binance.com:9443'];
+function setLive(ok,msg){const e=$('live');e.textContent=(ok?'🟢 ':'🔴 ')+msg;e.style.color=ok?'#4dd9c0':'#ff8a80'}
+function showLive(){if(!D)return;setLive(true,`${D.sym} ${D.tf} | ${fp(D.c[D.c.length-1])} | ${new Date().toLocaleTimeString('en-GB')}`)}
+function updEma(i){const k1=2/51,k2=2/201;
+ if(i==0){D.e50[0]=D.c[0];D.e200[0]=D.c[0];return}
+ D.e50[i]=D.c[i]*k1+D.e50[i-1]*(1-k1);D.e200[i]=D.c[i]*k2+D.e200[i-1]*(1-k2)}
+function applyK(k){
+ if(!D||!cs)return;let n=D.c.length;const last=D.ms[n-1];
+ if(k.t<last)return;
+ if(k.t==last){D.o[n-1]=k.o;D.h[n-1]=k.h;D.l[n-1]=k.l;D.c[n-1]=k.c;D.v[n-1]=k.v}
+ else{D.ms.push(k.t);D.t.push(Math.floor(k.t/1000));D.o.push(k.o);D.h.push(k.h);D.l.push(k.l);D.c.push(k.c);D.v.push(k.v);D.e50.push(0);D.e200.push(0);n++}
+ const i=n-1;updEma(i);D.x=!!k.x;
+ const T=D.t[i];
+ cs.update({time:T,open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]});
+ s50.update({time:T,value:D.e50[i]});if(i>=200)s200.update({time:T,value:D.e200[i]})}
+async function pollOnce(n){
+ if(!D)return;
+ try{const r=await fetch(`${RB}/api/v3/klines?symbol=${D.sym}&interval=${D.tf}&limit=${n}`);
+  const a=await r.json();if(!Array.isArray(a))return;
+  a.forEach(k=>applyK({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:k[6]<Date.now()}));
+  lastTick=Date.now();showLive()}catch(e){}}
+function stopLive(){liveKey='';if(liveTimer)clearInterval(liveTimer);liveTimer=null;if(ws){ws.onclose=null;ws.onerror=null;try{ws.close()}catch(e){}ws=null}}
+function startLive(){
+ stopLive();const key=D.sym+'|'+D.tf;liveKey=key;lastTick=Date.now();
+ const open=()=>{
+  if(liveKey!=key)return;
+  try{ws=new WebSocket(`${WSB[wsTry%2]}/ws/${D.sym.toLowerCase()}@kline_${D.tf}`)}catch(e){wsTry++;setTimeout(open,3000);return}
+  ws.onopen=()=>{pollOnce(10)};
+  ws.onmessage=ev=>{try{const m=JSON.parse(ev.data),k=m.k||(m.data&&m.data.k);if(!k)return;
+   applyK({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c,v:+k.v,x:k.x});lastTick=Date.now();showLive()}catch(e){}};
+  ws.onerror=()=>{try{ws.close()}catch(e){}};
+  ws.onclose=()=>{if(liveKey==key){setLive(false,'اتصال زنده قطع شد؛ تلاش دوباره...');wsTry++;setTimeout(open,3000)}}};
+ open();
+ liveTimer=setInterval(()=>{if(liveKey==key&&Date.now()-lastTick>10000)pollOnce(3)},5000)}
 
 async function loadChart(force){
  const sym=$('sym').value.trim().toUpperCase(),tf=$('tf').value,total=Math.min(20000,Math.max(300,parseInt($('total').value)||20000));
  const key=sym+'|'+tf+'|'+total;
  if(!force&&D&&loadedKey==key&&chart){showRecent();return true}
+ stopLive();
  const K=await klinesAll(sym,tf,total);
  if(!K||K.length<300){st('داده دریافت نشد (نماد یا اینترنت، یا تاریخچه‌ی این تایم‌فریم کم است).');return false}
  const c=K.map(k=>+k[4]);
- D={sym,tf,t:K.map(k=>Math.floor(k[0]/1000)),ms:K.map(k=>k[0]),o:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c,v:K.map(k=>+k[5]),e50:ema(c,50),e200:ema(c,200)};
+ D={sym,tf,t:K.map(k=>Math.floor(k[0]/1000)),ms:K.map(k=>k[0]),o:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c,v:K.map(k=>+k[5]),e50:ema(c,50),e200:ema(c,200),x:K[K.length-1][6]<Date.now()};
  loadedKey=key;const n=c.length,last=c[n-1];pr=last<0.1?6:last<10?4:2;
  const pf={type:'price',precision:pr,minMove:Math.pow(10,-pr)};
  const el=$('chart');el.innerHTML='';if(chart)chart.remove();lines=[];
@@ -167,15 +234,16 @@ async function loadChart(force){
  cs=chart.addCandlestickSeries({priceFormat:pf,upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
  cs.setData(D.t.map((x,i)=>({time:x,open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]})));
  const lo={lineWidth:1,priceFormat:pf,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false};
- chart.addLineSeries({...lo,color:'rgba(255,152,0,0.8)'}).setData(D.t.map((x,i)=>({time:x,value:D.e50[i]})));
- chart.addLineSeries({...lo,color:'rgba(66,165,245,0.8)'}).setData(D.t.map((x,i)=>i>=200?{time:x,value:D.e200[i]}:{time:x}));
- showRecent();st(`چارت ${sym} ${tf} آماده است | ${n} کندل | آخرین قیمت: ${last}`);return true}
+ s50=chart.addLineSeries({...lo,color:'rgba(255,152,0,0.8)'});s50.setData(D.t.map((x,i)=>({time:x,value:D.e50[i]})));
+ s200=chart.addLineSeries({...lo,color:'rgba(66,165,245,0.8)'});s200.setData(D.t.map((x,i)=>i>=200?{time:x,value:D.e200[i]}:{time:x}));
+ showRecent();st(`چارت ${sym} ${tf} آماده است | ${n} کندل`);
+ startLive();return true}
 
 function showRecent(){const n=D.c.length,N=Math.min(n-1,Math.max(30,parseInt($('aiN').value)||150));
  chart.timeScale().setVisibleLogicalRange({from:n-N-1,to:n+6})}
 
 function algoLevels(){
- const n=D.c.length,N=Math.min(n,Math.max(150,(parseInt($('aiN').value)||150)*2)),s=n-N,w=4,A=atr14(D.h,D.l,D.c),last=D.c[n-1],P=[];
+ const n=nC(),N=Math.min(n,Math.max(150,(parseInt($('aiN').value)||150)*2)),s=n-N,w=4,A=atrC(),last=D.c[D.c.length-1],P=[];
  for(let i=s+w;i<n-w;i++){let hi=true,lo=true;
   for(let k=i-w;k<=i+w;k++){if(D.h[k]>D.h[i])hi=false;if(D.l[k]<D.l[i])lo=false}
   if(hi)P.push(D.h[i]);if(lo)P.push(D.l[i])}
@@ -186,13 +254,14 @@ function algoLevels(){
  return{support:pick(sup),resistance:pick(res)}}
 
 function buildCtx(alg){
- const n=D.c.length,N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf);
- let t=`\n\nاطلاعات چارت: نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل نمایش‌داده‌شده ${N} | آخرین قیمت بسته‌شده ${D.c[n-1]} | EMA50 فعلی ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 فعلی ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atr14(D.h,D.l,D.c).toFixed(pr)}.`;
+ const n=nC(),N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf),m=D.c.length-1;
+ const fmt=i=>{const d=new Date(D.ms[i]).toISOString();return intraday?d.slice(0,16).replace('T',' '):d.slice(0,10)};
+ let t=`\n\nاطلاعات چارت: نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل بسته‌شده‌ی ارسالی ${N} | قیمت لحظه‌ای ${D.c[m]} | آخرین کندل بسته‌شده: ${fmt(n-1)} با قیمت بسته ${D.c[n-1]} | EMA50 ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atrC().toFixed(pr)} | زمان حال UTC: ${new Date().toISOString().slice(0,16).replace('T',' ')}.`;
+ if(!D.x)t+=`\nکندل ناتمام فعلی (${fmt(m)}): باز ${D.o[m].toFixed(pr)} | بالا ${D.h[m].toFixed(pr)} | پایین ${D.l[m].toFixed(pr)} | فعلی ${D.c[m].toFixed(pr)}`;
  t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
  if($('sendNum').checked){const rows=[];
-  for(let i=s;i<n;i++){const d=new Date(D.ms[i]).toISOString();
-   rows.push(`${intraday?d.slice(0,16).replace('T',' '):d.slice(0,10)}|${D.o[i].toFixed(pr)}|${D.h[i].toFixed(pr)}|${D.l[i].toFixed(pr)}|${D.c[i].toFixed(pr)}|${Math.round(D.v[i])}`)}
-  t+=`\n${N} کندل آخر (زمان UTC | باز | بالا | پایین | بسته | حجم):\n`+rows.join('\n')}
+  for(let i=s;i<n;i++)rows.push(`${fmt(i)}|${D.o[i].toFixed(pr)}|${D.h[i].toFixed(pr)}|${D.l[i].toFixed(pr)}|${D.c[i].toFixed(pr)}|${Math.round(D.v[i])}`);
+  t+=`\n${N} کندل بسته‌شده (زمان UTC | باز | بالا | پایین | بسته | حجم):\n`+rows.join('\n')}
  return t}
 
 function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
@@ -261,7 +330,7 @@ function render(s,alg,text){
   if(!ok){warn='⚠ سطوح ورود/حد ضرر/هدف با جهت سیگنال نمی‌خواند؛ رسم نشد. سیگنال را معتبر ندانید.';sig='none'}}
  if(sig!='none'){
   addLine(e,'#c9d1d9','ورود',1);addLine(sl,'#ef5350','حد ضرر',0);addLine(t1,'#26a69a','هدف۱',0);addLine(t2,'#26a69a','هدف۲',2);
-  cs.setMarkers([{time:D.t[D.t.length-1],position:sig=='buy'?'belowBar':'aboveBar',color:sig=='buy'?'#26a69a':'#ef5350',shape:sig=='buy'?'arrowUp':'arrowDown',text:sig=='buy'?'BUY':'SELL'}])}
+  cs.setMarkers([{time:D.t[nC()-1],position:sig=='buy'?'belowBar':'aboveBar',color:sig=='buy'?'#26a69a':'#ef5350',shape:sig=='buy'?'arrowUp':'arrowDown',text:sig=='buy'?'BUY':'SELL'}])}
  const cls=sig=='buy'?'buy':sig=='sell'?'sell':'none',title=sig=='buy'?'🟢 خرید (BUY)':sig=='sell'?'🔴 فروش (SELL)':'⚪ بدون معامله';
  const CF={low:'کم',medium:'متوسط',high:'زیاد'},TR={up:'صعودی',down:'نزولی',range:'رنج'};
  let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)} · ${esc($('prov').value)}</span></div><div class="cb">`;
@@ -286,6 +355,7 @@ async function go(){
  try{
   persist();$('card').innerHTML='';
   if(!(await loadChart(false)))return;
+  await pollOnce(3);
   clearLines();const alg=algoLevels();
   st('آماده‌سازی تصویر...');const img=await getImage();
   st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}...`);
