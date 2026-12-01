@@ -1,5 +1,5 @@
-const VER='v16';
-const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:6000,minTrades:30,minPF:1.2,don:40,regAdx:25};
+const VER='v17';
+const CFG={fee:0.0004,slip:0.0001,adxMin:20,volMult:1.2,history:20000,minTrades:30,minPF:1.2,don:40,regAdx:25,kn:{k:8,lb:1200,h:4,thr:6}};
 const TFS=['1m','5m','15m','1h','4h','1d'];
 const TFSEC={'1m':60,'5m':300,'15m':900,'1h':3600,'4h':14400,'1d':86400};
 const HTFMAP={'1m':'15m','5m':'1h','15m':'4h','1h':'4h','4h':'1d','1d':'1d'};
@@ -41,8 +41,9 @@ async function loadLib(){
 }
 
 let sym='BTCUSDT',tf='5m',strat='trend',src=null,ws=null,timer=null,gen=0,lastWs=0,lastBarTime=0,firstView=true,loading=false;
-let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,syncing=false;
+let D=[],H=[],chart,chart2,candles,vol,e21S,e50S,e200S,rsiS,knnS,syncing=false;
 let dhS,dlS,bbU,bbM,bbL,plines=[];
+let KC={key:'',m:new Map()};
 
 /* ---------- data ---------- */
 async function getJson(url){
@@ -72,7 +73,7 @@ const SOURCES=[
   }}
 ];
 
-async function history(source,s,t,target){
+async function history(source,s,t,target,cb){
   let all=[],end=null,guard=0;
   const maxPages=Math.ceil(target/source.per)+3;
   while(all.length<target&&guard++<maxPages){
@@ -81,6 +82,7 @@ async function history(source,s,t,target){
     catch(e){if(!all.length)throw e;break;}
     if(!page||!page.length)break;
     all=page.concat(all);
+    if(cb)cb(all.length);
     const oldest=page[0].time*1000;
     const nextEnd=source.name==='OKX'?oldest:oldest-1;
     if(end!==null&&nextEnd>=end)break;
@@ -120,6 +122,14 @@ function rsiCalc(c,p){
   const ag=rma(g,p),al=rma(l,p);
   return c.map((_,i)=>isNaN(ag[i])||isNaN(al[i])?NaN:(al[i]===0?100:100-100/(1+ag[i]/al[i])));
 }
+function cciArr(X,p){
+  const n=X.length,tp=X.map(x=>(x.high+x.low+x.close)/3),out=new Array(n).fill(NaN),m=smaArr(tp,p);
+  for(let i=p-1;i<n;i++){
+    let s=0;for(let k=i-p+1;k<=i;k++)s+=Math.abs(tp[k]-m[i]);
+    const md=s/p;out[i]=md>0?(tp[i]-m[i])/(0.015*md):0;
+  }
+  return out;
+}
 function adxCalc(X,p){
   const tr=[],pdm=[],mdm=[];
   for(let i=0;i<X.length;i++){
@@ -137,9 +147,55 @@ function adxCalc(X,p){
   return {atr,diP,diM,adx:rma(dx,p)};
 }
 
+/* ---------- kNN (Lorentzian distance) ---------- */
+function knnCompute(X,S,key){
+  const n=X.length,K=CFG.kn.k,LB=CFG.kn.lb,Hh=CFG.kn.h,NF=6;
+  const C=X.map(x=>x.close),r9=rsiCalc(C,9),cci=cciArr(X,20);
+  const F=new Float32Array(n*NF).fill(NaN);
+  const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+  for(let i=0;i<n;i++){
+    const a=S.atr[i],am=S.atrMa[i],e=S.e50[i];
+    if([S.rsi[i],r9[i],cci[i],S.adx[i],a,e].some(isNaN)||!(am>0))continue;
+    const o=i*NF;
+    F[o]=S.rsi[i]/100;
+    F[o+1]=r9[i]/100;
+    F[o+2]=cl(cci[i],-200,200)/400+0.5;
+    F[o+3]=cl(S.adx[i],0,60)/60;
+    F[o+4]=cl(a/am,0,3)/3;
+    F[o+5]=cl((C[i]-e)/a,-4,4)/8+0.5;
+  }
+  if(key&&KC.key!==key)KC={key,m:new Map()};
+  const out=new Array(n).fill(NaN);
+  for(let i=210;i<n;i++){
+    const t=X[i].time;
+    if(key&&i<n-1&&KC.m.has(t)){out[i]=KC.m.get(t);continue;}
+    const o=i*NF;
+    if(isNaN(F[o]))continue;
+    const bd=new Array(K).fill(Infinity),bl=new Array(K).fill(0);
+    const lo=Math.max(60,i-LB);
+    for(let j=i-Hh;j>=lo;j-=Hh){
+      const q=j*NF;
+      if(isNaN(F[q]))continue;
+      let d=0;
+      for(let f=0;f<NF;f++)d+=Math.log1p(Math.abs(F[o+f]-F[q+f]));
+      if(d<bd[K-1]){
+        const y=C[j+Hh]>C[j]?1:(C[j+Hh]<C[j]?-1:0);
+        let p=K-1;
+        while(p>0&&bd[p-1]>d){bd[p]=bd[p-1];bl[p]=bl[p-1];p--;}
+        bd[p]=d;bl[p]=y;
+      }
+    }
+    let sc=0;for(let q=0;q<K;q++)sc+=bl[q];
+    out[i]=sc;
+    if(key&&i<n-1)KC.m.set(t,sc);
+  }
+  return out;
+}
+
 /* ---------- strategies ---------- */
-function mkS(X,Hx,tfx){
+function mkS(X,Hx,tfx,key){
   const n=X.length,C=X.map(x=>x.close),S={};
+  S.cacheKey=key||null;S.knn=null;
   S.e21=emaArr(C,21);S.e50=emaArr(C,50);S.e200=emaArr(C,200);
   S.rsi=rsiCalc(C,14);
   const A=adxCalc(X,14);S.atr=A.atr;S.adx=A.adx;S.diP=A.diP;S.diM=A.diM;
@@ -244,8 +300,15 @@ function sigVwap(X,i,S){
   if(c>m+2*s)return -1;
   return 0;
 }
+function sigKNN(X,i,S){
+  if(i<211||!S.knn)return 0;
+  const T=CFG.kn.thr,sc=S.knn[i],pv=S.knn[i-1];
+  if(isNaN(sc)||isNaN(pv)||isNaN(S.adx[i])||S.adx[i]<CFG.adxMin||isNaN(S.atr[i]))return 0;
+  if(sc>=T&&pv<T&&S.hb[i])return 1;
+  if(sc<=-T&&pv>-T&&S.hs[i])return -1;
+  return 0;
+}
 
-/* ICT SD projections (mechanical approximation) */
 function legAt(X,i,S){
   const a=S.lh[i],b=S.ll[i];
   if(a<0||b<0||a===b||isNaN(S.atr[i]))return null;
@@ -277,7 +340,8 @@ const STRATS={
   meanrev:{name:'بازگشت به میانگین',sig:sigMean,slM:2,mid:true,maxBars:24,desc:'ورود بیرون باند بولینگر و RSI حدی، هدف میانگین ۲۰، حد ضرر ۲×ATR'},
   regime:{name:'شکست کانال + فیلتر رژیم',sig:sigRegime,slM:3,trail:3,maxBars:200,desc:'مثل شکست کانال ولی فقط با ADX بالای ۲۵ و نوسان در حال رشد'},
   vwapsd:{name:'بازگشت به VWAP (باند ۲σ)',sig:sigVwap,slM:2,mid:true,midKey:'vw',maxBars:24,desc:'فقط ۱۵ دقیقه و ۱ ساعته. ورود خلاف حرکت بیرون باند ۲σ از VWAP روزانه با ADX زیر ۲۵، هدف VWAP، حد ضرر ۲×ATR'},
-  icsd:{name:'فیبوناچی SD (سطح ۲.۵-)',sig:sigICT,limit:true,slM:1,maxBars:48,desc:'ورود لیمیت خلاف جهت پای آخر در ۲.۵ برابر طول پا بیرون از انتهایش، حد ضرر سطح ۳، هدف سطح ۱، فقط اولین برخورد'}
+  icsd:{name:'فیبوناچی SD (سطح ۲.۵-)',sig:sigICT,limit:true,slM:1,maxBars:48,desc:'ورود لیمیت خلاف جهت پای آخر در ۲.۵ برابر طول پا بیرون از انتهایش، حد ضرر سطح ۳، هدف سطح ۱، فقط اولین برخورد'},
+  knn:{name:'kNN لورنتسی (یادگیری ماشین)',sig:sigKNN,needKnn:true,slM:1.5,maxBars:4,desc:'۶ ویژگی (RSI14، RSI9، CCI، ADX، نسبت ATR، فاصله از EMA50). ۸ همسایه‌ی نزدیک از ۱۲۰۰ کندل گذشته با فاصله‌ی لورنتسی، رأی جهت ۴ کندل بعد. سیگنال با امتیاز ۶ یا بیشتر، فیلتر ADX و روند تایم بالاتر. خروج بعد از ۴ کندل یا حد ضرر ۱.۵×ATR'}
 };
 
 function backtestLimit(X,S,nClosed,st){
@@ -306,6 +370,7 @@ function backtestLimit(X,S,nClosed,st){
 }
 function backtest(X,S,nClosed,st){
   if(st.limit)return backtestLimit(X,S,nClosed,st);
+  if(st.needKnn&&!S.knn)S.knn=knnCompute(X,S,S.cacheKey);
   const T=[];let i=210;
   while(i<nClosed-2){
     const d=st.sig(X,i,S);
@@ -375,6 +440,10 @@ function applyOverlays(S){
   bbU.setData(isM?line(bb(2)):isV?line(S.vw.map((m,i)=>m+2*S.vsd[i])):[]);
   bbM.setData(isM?line(S.sma20):isV?line(S.vw):[]);
   bbL.setData(isM?line(bb(-2)):isV?line(S.vw.map((m,i)=>m-2*S.vsd[i])):[]);
+  if(strat==='knn'){
+    if(!S.knn)S.knn=knnCompute(D,S,S.cacheKey);
+    knnS.setData(D.map((x,i)=>isNaN(S.knn[i])?{time:x.time}:{time:x.time,value:S.knn[i],color:S.knn[i]>=0?'#26a69acc':'#ef5350cc'}));
+  }else knnS.setData([]);
   plines.forEach(l=>{try{candles.removePriceLine(l);}catch(e){}});
   plines=[];
   if(strat==='icsd'){
@@ -390,10 +459,10 @@ function analyzeInner(){
   const n=D.length,st=STRATS[strat];
   if(n<260){setStats('تعداد کندل برای تحلیل کافی نیست ('+n+')','#f0b429');return;}
   const nClosed=n-1;
-  const S=mkS(D,H,tf);
+  const S=mkS(D,H,tf,sym+'|'+tf);
   const rng=firstView?null:chart.timeScale().getVisibleLogicalRange();
   applyOverlays(S);
-  rsiS.setData(D.map((x,i)=>isNaN(S.rsi[i])?{time:x.time}:{time:x.time,value:S.rsi[i]}));
+  rsiS.setData(strat==='knn'?[]:D.map((x,i)=>isNaN(S.rsi[i])?{time:x.time}:{time:x.time,value:S.rsi[i]}));
 
   const T=backtest(D,S,nClosed,st);
   const split=Math.floor(nClosed*0.7);
@@ -408,6 +477,7 @@ function analyzeInner(){
   let txt=`${sym} ${tf} | استراتژی: ${st.name}\n${st.desc}\n`;
   txt+=`فیلتر روند تایم بالاتر: ${S.htfOn?'در دسترس ('+HTFMAP[tf]+')':'داده نیست'} | کارمزد ${(CFG.fee*100).toFixed(2)}٪ و لغزش ${(CFG.slip*100).toFixed(2)}٪ هر طرف\n`;
   if(strat==='vwapsd'&&!S.vwOk)txt+='توجه: این استراتژی روی این تایم‌فریم غیرفعال است. ۱۵ دقیقه یا ۱ ساعته را انتخاب کنید.\n';
+  if(strat==='knn')txt+=`امتیاز kNN آخرین کندل بسته: ${S.knn[nClosed-1]} (از ±${CFG.kn.k}) | آستانه‌ی سیگنال ±${CFG.kn.thr}\n`;
   txt+=fmt('همه',all)+'\n'+fmt('درون‌نمونه ۷۰٪',IS)+'\n'+fmt('خارج‌نمونه ۳۰٪',OOS)+'\n';
   let color;
   if(pass){
@@ -424,7 +494,8 @@ function analyzeInner(){
         txt+=`\nآخرین سیگنال: ${d>0?'خرید':'فروش'} | قیمت مرجع ${c.toFixed(2)} | حد ضرر اولیه ${(c-d*sd).toFixed(2)}`;
         if(st.tpM)txt+=` | هدف ${(c+d*st.tpM*S.atr[last]).toFixed(2)}`;
         else if(st.mid)txt+=` | هدف ${S[st.midKey||'sma20'][last].toFixed(2)}`;
-        else txt+=' | خروج با حد ضرر دنباله‌دار';
+        else if(st.trail)txt+=' | خروج با حد ضرر دنباله‌دار';
+        else txt+=` | خروج بعد از ${st.maxBars} کندل`;
       }else txt+='\nروی آخرین کندل بسته‌شده سیگنالی نیست.';
     }
     color='#26a69a';
@@ -470,6 +541,7 @@ async function runScan(){
       if(cancelScan)break;
       step++;
       show(`در حال اسکن ${step} از ${total}: ${s} ${t} ...`);
+      await new Promise(r=>setTimeout(r,30));
       try{
         const X=await history(src,s,t,SCAN_TFS[t]);
         const ht=HTFMAP[t];
@@ -630,7 +702,7 @@ async function load(){
   let d=null;
   for(const s of SOURCES){
     try{
-      const x=await history(s,sym,tf,CFG.history);
+      const x=await history(s,sym,tf,CFG.history,n=>{if(myGen===gen){mode='در حال بارگیری '+n+' از '+CFG.history;render();}});
       if(x&&x.length){d=x;src=s;break;}
     }catch(e){lastErr=s.name+' ناموفق';}
   }
@@ -652,6 +724,8 @@ async function load(){
     setStats('خطا در رسم چارت: '+e.message+'\n'+String(e.stack||'').split('\n').slice(0,3).join('\n'),'#ef9a9a');
     return;
   }
+  setStats('در حال محاسبه‌ی اندیکاتورها و بک‌تست (روی ۲۰۰۰۰ کندل چند ثانیه طول می‌کشد)...','#f0b429');
+  await new Promise(r=>setTimeout(r,30));
   analyze();
   loading=false;
   stamp(D[D.length-1].close,src.name+' (بارگیری شد)');
@@ -695,6 +769,8 @@ function resizeAll(){
   bbL=chart.addLineSeries({color:'#9e9e9e',lineWidth:1,priceLineVisible:false,lastValueVisible:false});
   rsiS=chart2.addLineSeries({color:'#b39ddb',lineWidth:1,priceLineVisible:false});
   [30,70].forEach(p=>rsiS.createPriceLine({price:p,color:'#6b7280',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:''}));
+  knnS=chart2.addHistogramSeries({priceScaleId:'k',priceLineVisible:false,lastValueVisible:false});
+  knnS.priceScale().applyOptions({scaleMargins:{top:0.1,bottom:0.1}});
 
   chart.timeScale().subscribeVisibleLogicalRangeChange(r=>{
     if(!r||syncing)return;syncing=true;chart2.timeScale().setVisibleLogicalRange(r);syncing=false;
