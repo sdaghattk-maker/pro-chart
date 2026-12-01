@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<body style="background:#111;color:#ddd;font:11px monospace;padding:6px">
+<pre id="o">شروع...</pre>
+<script>
+const SYMS=['BTCUSDT','ETHUSDT','SOLUSDT'],TFS=['4h','1d'],TOTAL=6000,ATRP=14,STOPK=2,TGT=3,MAXB=60,COST=0.0014;
+const o=document.getElementById('o');const log=t=>o.textContent+='\n'+t;
+
+async function get(SYM,INT){
+ for(const b of['https://data-api.binance.vision','https://api.binance.com']){
+  try{let out=[],end=Date.now();
+   while(out.length<TOTAL){
+    const r=await fetch(`${b}/api/v3/klines?symbol=${SYM}&interval=${INT}&limit=1000&endTime=${end}`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;}
+   if(out.length&&out[out.length-1][6]>Date.now())out.pop();
+   return out.slice(-TOTAL);
+  }catch(e){log('خطا '+b+': '+e.message)}
+ }return null}
+
+function ema(c,p){const k=2/(p+1),r=[c[0]];for(let i=1;i<c.length;i++)r.push(c[i]*k+r[i-1]*(1-k));return r}
+function atr(h,l,c,p){const r=[0];let a=0;for(let i=1;i<c.length;i++){
+ const tr=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));
+ a=i<=p?(a*(i-1)+tr)/i:(a*(p-1)+tr)/p;r.push(a)}return r}
+
+function hurst(c,i){const W=128,r=[];
+ for(let k=i-W+1;k<=i;k++)r.push(Math.log(c[k]/c[k-1]));
+ const X=[],Y=[];
+ for(const n of[8,16,32,64,128]){const rs=[];
+  for(let s=0;s+n<=W;s+=n){const g=r.slice(s,s+n);const m=g.reduce((a,b)=>a+b,0)/n;
+   let cum=0,mx=0,mn=0,v=0;for(const q of g){cum+=q-m;mx=Math.max(mx,cum);mn=Math.min(mn,cum);v+=(q-m)**2}
+   const sd=Math.sqrt(v/n);if(sd>0)rs.push((mx-mn)/sd)}
+  if(rs.length){X.push(Math.log(n));Y.push(Math.log(rs.reduce((a,b)=>a+b,0)/rs.length))}}
+ const mx=X.reduce((a,b)=>a+b,0)/X.length,my=Y.reduce((a,b)=>a+b,0)/Y.length;
+ let nu=0,de=0;for(let k=0;k<X.length;k++){nu+=(X[k]-mx)*(Y[k]-my);de+=(X[k]-mx)**2}
+ return de?nu/de:0.5}
+
+function donch(N,reg){return(D,i)=>{let hh=-1e18,ll=1e18;
+ for(let k=i-N;k<i;k++){hh=Math.max(hh,D.h[k]);ll=Math.min(ll,D.l[k])}
+ if(D.c[i]>hh&&(!reg||D.c[i]>D.E[i]))return 1;
+ if(D.c[i]<ll&&(!reg||D.c[i]<D.E[i]))return -1;return 0}}
+const STRATS=[['Brk40+EMA200',donch(40,true)],['Brk55',donch(55,false)],['Brk20',donch(20,false)]];
+const FILT={
+ base:()=>true,
+ comp:(D,i)=>{let cnt=0;for(let k=i-100;k<i;k++)if(D.A[k]<D.A[i-1])cnt++;return cnt/100<=0.5},
+ hurst:(D,i)=>hurst(D.c,i)>=0.55
+};
+
+function run(D,sig,fl){
+ const{h,l,c,op,A}=D,n=c.length,T=[];
+ for(let i=210;i<n-2;i++){
+  const s=sig(D,i);if(!s)continue;
+  if(!fl(D,i))continue;
+  const en=op[i+1],rk=STOPK*A[i];if(!(rk>0))continue;
+  const st=en-s*rk,tg=en+s*TGT*rk;let r=null,j=i+1;
+  for(;j<=Math.min(i+MAXB,n-1);j++){
+   if(s==1){if(l[j]<=st){r=-1;break}if(h[j]>=tg){r=TGT;break}}
+   else{if(h[j]>=st){r=-1;break}if(l[j]<=tg){r=TGT;break}}}
+  if(r===null){j=Math.min(i+MAXB,n-1);r=(c[j]-en)*s/rk}
+  T.push({i:i+1,r:r-COST*en/rk});i=j}
+ return T}
+const avg=T=>T.length?T.reduce((a,t)=>a+t.r,0)/T.length:NaN;
+const f=x=>isNaN(x)?'  -  ':(x>=0?'+':'')+x.toFixed(2);
+
+(async()=>{
+ const rows=[];
+ for(const sym of SYMS)for(const tf of TFS){
+  log('دریافت '+sym+' '+tf+'...');const K=await get(sym,tf);if(!K)continue;
+  const D={op:K.map(k=>+k[1]),h:K.map(k=>+k[2]),l:K.map(k=>+k[3]),c:K.map(k=>+k[4])};
+  D.E=ema(D.c,200);D.A=atr(D.h,D.l,D.c,ATRP);const cut=Math.floor(K.length*0.7);
+  for(const[nm,sig]of STRATS){
+   const b=run(D,sig,FILT.base),bi=b.filter(t=>t.i<cut),bo=b.filter(t=>t.i>=cut);
+   const row={sym:sym.slice(0,3),tf,nm,nb:b.length,ab:avg(b)};
+   for(const k of['comp','hurst']){const x=run(D,sig,FILT[k]);
+    row[k]={n:x.length,a:avg(x),dI:avg(x.filter(t=>t.i<cut))-avg(bi),dO:avg(x.filter(t=>t.i>=cut))-avg(bo)}}
+   rows.push(row)}}
+ let t=`\nR میانگین. C=فشردگی H=Hurst. Δ=فیلتر منهای پایه\nارز TF  استراتژی       nپ  پایه | nC   C   ΔIS  ΔOOS ✓ | nH   H   ΔIS  ΔOOS ✓\n`;
+ const S={comp:{v:0,ok:0,d:0},hurst:{v:0,ok:0,d:0}};
+ for(const r of rows){
+  t+=`${r.sym} ${r.tf.padEnd(3)} ${r.nm.padEnd(13)}${String(r.nb).padStart(3)} ${f(r.ab)} |`;
+  for(const k of['comp','hurst']){const x=r[k],val=x.n>=30&&r.nb>=30,good=val&&x.dI>0&&x.dO>0;
+   if(val){S[k].v++;S[k].d+=x.a-r.ab;if(good)S[k].ok++}
+   t+=`${String(x.n).padStart(3)} ${f(x.a)} ${f(x.dI)} ${f(x.dO)} ${good?'✓':val?'·':'؟'} |`}
+  t+='\n'}
+ for(const k of['comp','hurst'])t+=`\n${k}: معتبر ${S[k].v} | ✓ ${S[k].ok} | میانگین Δ ${S[k].v?f(S[k].d/S[k].v):'-'}`;
+ log(t)})();
+</script>
