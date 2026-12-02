@@ -92,55 +92,43 @@ th{background:#0e1117;color:#9aa4b2}
  <button id="bEval" class="s">ارزیابی نتایج</button>
  <button id="bCsv" class="s">خروجی CSV</button>
  <button id="bJClr" class="s">پاک‌کردن ژورنال</button>
- <div class="sm">ارزیابی با کندل‌های بسته‌شده‌ی بعد از تحلیل و فقط وقتی چارت همان نماد و تایم‌فریم لود باشد انجام می‌شود. اگر در یک کندل هم حد ضرر و هم هدف لمس شود، باخت حساب می‌شود. کارمزد و لغزش در R نیست.</div>
+ <div class="sm">ارزیابی با کندل‌های بسته‌شده‌ی بعد از تحلیل و فقط وقتی چارت همان نماد و تایم‌فریم لود باشد انجام می‌شود. اگر در یک کندل هم حد ضرر و هم هدف لمس شود، باخت حساب می‌شود. کارمزد و لغزش در R نیست. پرامپت از مدل می‌خواهد ورود ظرف حدود ۲۰ کندل قابل‌لمس باشد؛ اگر «مهلت لمس ورود» را عوض کنید، همان عدد را در پرامپت هم اصلاح کنید.</div>
  <div id="jBody"></div>
 </details>
 <script>
 const $=id=>document.getElementById(id);
 const F='`'.repeat(3);
-const SCHEMA='{"signal":"buy","entry":0,"sl":0,"tp1":0,"tp2":0,"confidence":"low","trend":"up","support":[0,0],"resistance":[0,0],"invalidation":"یک جمله","summary":"یک یا دو جمله"}';
-const DEF_PROMPT=`نقش: تو یک تحلیلگر ارشد تکنیکال بازار کریپتو با رویکرد کاملاً ریسک‌محور هستی. هدف اول حفظ سرمایه است. «بدون معامله» یک خروجی کاملاً معتبر و اغلب بهترین خروجی است؛ مجبور نیستی سیگنال بدهی.
+const SCHEMA='{"signal":"buy|sell|none","entry":number|null,"sl":number|null,"tp1":number|null,"tp2":number|null,"confidence":"low|medium|high","trend":"up|down|range","support":[numbers],"resistance":[numbers],"invalidation":"string","summary":"string"}';
+const DEF_PROMPT=`نقش: تحلیلگر تکنیکال محتاط و بی‌طرف بازار کریپتو. هدف حفظ سرمایه است. «خرید»، «فروش» و «بدون معامله» هر سه خروجی عادی‌اند: فقط بر اساس شواهد تصمیم بگیر، نه بر اساس تمایل به سیگنال‌دادن یا پرهیز از آن. اگر داده کافی نیست یا مطمئن نیستی، صریح بگو.
 
-ورودی‌ها:
-۱) تصویر چارت کندل‌استیک با EMA50 (نارنجی) و EMA200 (آبی) و برچسب‌های ساختار (HH/HL/LH/LL، BOS، CHoCH).
-۲) داده‌ی متنی: کندل‌های بسته‌شده (زمان UTC | باز | بالا | پایین | بسته | حجم)، قیمت لحظه‌ای، کندل ناتمام فعلی، ATR14، مقدار EMAها، سطوح محاسبه‌شده‌ی خودکار و خلاصه‌ی ساختار الگوریتمی.
+داده‌ها به ترتیب اعتبار:
+۱) اعداد متنی (کندل‌های بسته‌شده، قیمت لحظه‌ای، EMA، ATR): مرجع اصلی؛ همه‌ی قیمت‌ها را فقط از این‌ها بخوان.
+۲) تصویر چارت: فقط برای دیدن شکل کلی؛ قیمت دقیق را از روی تصویر نخوان.
+[ALGO] ۳) سطوح و ساختار الگوریتمی: فقط فرضیه‌اند، نه حقیقت. آن‌ها را با کندل‌ها بسنج و اگر نمی‌خوانند رد کن؛ از آن‌ها تقلید نکن.
 
-اصول سخت‌گیرانه:
-- فقط از داده‌ی همین پیام استفاده کن. خبر، فاندامنتال، تایم‌فریم دیگر یا قیمتی که در داده نیست را حدس نزن.
-- تحلیل ساختار را روی کندل‌های بسته‌شده انجام بده. کندل ناتمام فقط برای دانستن موقعیت قیمت لحظه‌ای است و نباید تنها دلیل سیگنال باشد.
-- اگر تصویر و اعداد تعارض داشتند، اعداد معتبرند.
-- همه‌ی قیمت‌هایی که می‌نویسی باید در محدوده‌ی واقعی داده باشند و با قیمت لحظه‌ای سازگار.
+قوانین:
+- فقط از داده‌ی همین پیام استفاده کن؛ خبر، فاندامنتال و تایم‌فریم دیگر را حدس نزن.
+- ساختار را روی کندل‌های بسته‌شده بسنج؛ کندل ناتمام تنها دلیل سیگنال نباشد.
+- هر عدد باید از داده‌ها بیاید یا از آن‌ها محاسبه شود (مثلاً سطح به‌علاوه‌ی بافر ATR).
+- اعداد یا مقادیر نمونه‌ی قالب خروجی را کپی نکن.
 
-روش تحلیل (به ترتیب):
-الف) ساختار بازار: سقف و کف‌های متوالی (HH/HL/LH/LL)، آخرین شکست ساختار (BOS) یا تغییر رفتار (CHoCH) و محل آن. خلاصه‌ی ساختار الگوریتمی ضمیمه است؛ آن را با داده‌ی کندل‌ها راستی‌آزمایی کن و اگر مخالفی بگو.
-ب) روند و مومنتوم: موقعیت قیمت نسبت به EMA50 و EMA200، شیب آن‌ها، فاصله‌ی قیمت از EMA بر حسب ATR، و اینکه بازار در فاز روند است یا رنج.
-ج) سطوح: حمایت و مقاومت را به‌صورت «منطقه» بسنج، نه خط دقیق. به تعداد برخوردها، شدت واکنش‌ها و هم‌پوشانی با EMA یا سطوح خودکار توجه کن.
-د) نوسان و حجم: ATR، انبساط یا انقباض نوسان، و اینکه حجم حرکت اخیر را تأیید می‌کند یا واگرا است.
-هـ) کندل‌ها: فقط الگوهای معنادار در سطوح مهم (پین‌بار، انگالفینگ، رد قیمت، کندل انفجاری)؛ الگوی بی‌ارتباط با سطح را نادیده بگیر.
-و) سناریوها: یک سناریوی صعودی و یک سناریوی نزولی، هرکدام با شرط فعال‌شدن و شرط باطل‌شدن و احتمال نسبی کیفی (کم، متوسط، زیاد).
+روش:
+۱) روند و ساختار (HH/HL/LH/LL، BOS، CHoCH) ۲) حمایت و مقاومت به‌صورت منطقه ۳) مومنتوم، نوسان (ATR) و حجم ۴) سناریوی صعودی و سناریوی نزولی، هر دو با همان دقت؛ چارت‌ها اغلب ذهن را به یک طرف می‌کشند، پس قوی‌ترین استدلال علیه جهتی که به آن متمایلی را بنویس ۵) تصمیم.
 
-چک‌لیست تأییدیه (فقط موارد برقرار را بشمار): ۱) ساختار هم‌جهت ۲) EMAها هم‌جهت ۳) قیمت در یا نزدیک یک منطقه‌ی مهم ۴) کندل تأییدکننده ۵) حجم یا مومنتوم حمایت‌کننده ۶) فضای کافی تا سطح مقابل برای R:R حداقل ۱ به ۱٫۵.
-- سیگنال فقط با حداقل ۴ تأییدیه.
-- اعتماد «زیاد» فقط با حداقل ۵ تأییدیه هم‌راستا؛ در بیشتر موارد «متوسط» یا «کم» صادقانه‌تر است.
-- سیگنال ضدروند فقط با اعتماد «کم» و ذکر صریح ریسک آن.
+سیگنال وقتی که ساختار، روند و موقعیت قیمت نسبت به یک سطح مهم هم‌جهت باشند، تا سطح مقابل فضای کافی باشد و استدلال مخالف را منطقاً رد کرده باشی. در غیر این صورت «بدون معامله». سیگنال ضدروند فقط با اعتماد کم.
+- ورود: فقط یک قیمت مشخص که قیمت آن را لمس می‌کند (مثلاً پولبک به سطح) یا قیمت لحظه‌ای (ورود بازار). شرط «بسته‌شدن کندل» ننویس. ورود باید ظرف حدود ۲۰ کندل آینده قابل‌لمس باشد و بیش از ۲ ATR از قیمت لحظه‌ای فاصله نداشته باشد.
+- حد ضرر: پشت سوینگ یا سطح ساختاری به‌علاوه‌ی بافر ۰٫۲ تا ۰٫۵ ATR؛ حداقل ۰٫۵ ATR از ورود فاصله داشته باشد. لمس حد ضرر یعنی سناریو باطل است.
+- tp1: نزدیک‌ترین سطح مقابل معقول؛ نتیجه‌ی معامله با همین سنجیده می‌شود. tp2: سطح بعدی.
+- اگر فاصله‌ی tp1 کمتر از ۱٫۵ برابر فاصله‌ی ورود تا حد ضرر است، «بدون معامله». محاسبه‌ی دقیق R:R با برنامه است.
+- اعتماد (low/medium/high) را بر اساس تعداد شواهد هم‌جهت و قوت استدلال مخالف تعیین کن و دلیلش را در summary در یک جمله بگو. همه‌ی تحلیل‌ها را «medium» نکن.
+- هیچ تضمین یا درصد دقت ادعا نکن. اگر سیگنال نداری، شرط لازم برای سیگنال بعدی را در summary بگو.
 
-قوانین طراحی معامله:
-- ورود: قیمت دقیق به‌همراه نوع آن (پولبک به منطقه، شکست با بسته‌شدن کندل، یا بازار) و شرط فعال‌شدن. ورود نباید بیش از ۲ ATR از قیمت لحظه‌ای فاصله داشته باشد.
-- حد ضرر: پشت آخرین سوینگ یا منطقه‌ی ساختاری مرتبط، به‌علاوه‌ی بافر ۰٫۲ تا ۰٫۵ ATR. فاصله‌ی ورود تا حد ضرر بین ۰٫۵ و ۳ ATR باشد.
-- اهداف: روی سطوح واقعی مقابل. هدف اول حداقل R:R برابر ۱٫۵ و هدف دوم سطح بعدی. اگر مانع مهمی میان ورود و هدف اول هست آن را ذکر کن.
-- «بدون معامله» اگر: بازار رنج و بی‌جهت میان EMAها است، قیمت وسط دو سطح و دور از هر منطقه‌ی معتبر است، کندل انفجاری اخیر هنوز نشسته نشده، ساختار و EMA تعارض دارند، یا R:R کمتر از ۱٫۵ است. در این حالت بگو چه شرایطی باید ایجاد شود تا سیگنال معتبر شود.
-- هیچ تضمینی نده، درصد دقت یا احتمال عددی ادعا نکن.
-
-خودبازبینی پیش از پاسخ: بررسی کن که ۱) جهت با ترتیب قیمت‌ها می‌خواند (خرید: حد ضرر کمتر از ورود و ورود کمتر از هدف؛ فروش: برعکس) ۲) فاصله‌ها بر حسب ATR در بازه‌ی مجاز است ۳) R:R محاسبه‌شده درست است ۴) اگر هر شرطی نقض شد، سیگنال را به «بدون معامله» تغییر بده.
-
-قالب پاسخ (فارسی، با تیترهای کوتاه): ساختار و روند | سطوح کلیدی | سناریوها | تصمیم و طرح معامله (ورود، حد ضرر، هدف‌ها، R:R، شرط فعال‌شدن، شرط باطل‌شدن) | محدودیت‌های این تحلیل.
-مهم: کل پاسخ حداکثر ۴۰۰ کلمه باشد تا جا برای JSON بماند.
-
-در پایان پاسخ، دقیقاً یک بلوک JSON کامل و بسته‌شده با این قالب بده. در JSON فقط عدد ساده با نقطه‌ی اعشار و بدون جداکننده‌ی هزارگان بنویس، کامنت یا توضیح نگذار. اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار. حمایت و مقاومت را همیشه بده:
+خروجی دو بخش:
+(الف) تحلیل فارسی، حداکثر ۲۵۰ کلمه، با تیترهای: روند و ساختار | سطوح | سناریوها (با استدلال مخالف) | تصمیم.
+(ب) در پایان، یک بلوک JSON کامل با این قالب. قالب فقط نوع مقدارها را نشان می‌دهد؛ مقدارها را خودت از تحلیل پر کن. اعداد ساده با نقطه‌ی اعشار، بدون جداکننده‌ی هزارگان و بدون کامنت. اگر سیگنال نداری entry و sl و tp1 و tp2 را null بگذار. support و resistance را همیشه بده:
 ${F}json
 ${SCHEMA}
-${F}
-signal فقط buy یا sell یا none؛ confidence فقط low یا medium یا high؛ trend فقط up یا down یا range.`;
+${F}`;
 $('prompt').value=DEF_PROMPT;
 
 const PV={
@@ -389,11 +377,8 @@ function algoLevels(){
  const res=C.filter(x=>x.m>last&&x.m<last*1.2).sort((a,b)=>a.m-b.m),sup=C.filter(x=>x.m<last&&x.m>last*0.8).sort((a,b)=>b.m-a.m);
  return{support:pick(sup),resistance:pick(res)}}
 
-function aiOnlyPrompt(p){
- return p.replace(' و برچسب‌های ساختار (HH/HL/LH/LL، BOS، CHoCH)','')
-  .replace('، سطوح محاسبه‌شده‌ی خودکار و خلاصه‌ی ساختار الگوریتمی','')
-  .replace(' خلاصه‌ی ساختار الگوریتمی ضمیمه است؛ آن را با داده‌ی کندل‌ها راستی‌آزمایی کن و اگر مخالفی بگو.','')
-  .replace('هم‌پوشانی با EMA یا سطوح خودکار','هم‌پوشانی با EMA')}
+function aiOnlyPrompt(p){return p.split('\n').filter(l=>!l.startsWith('[ALGO]')).join('\n')}
+function hybridPrompt(p){return p.replace(/^\[ALGO\] ?/gm,'')}
 
 function buildCtx(alg){
  const n=nC(),N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf),m=D.c.length-1;
@@ -470,10 +455,10 @@ function parseSignal(t0){
  const t=norm(t0),os=objects(t);
  for(let i=os.length-1;i>=0;i--){const o=tryParse(os[i]);if(o&&typeof o=='object'&&o.signal!==undefined)return o}
  const last=re=>{const r=new RegExp(re,'gi');let m,l=null;while((m=r.exec(t)))l=m;return l};
- const sm=last('"?signal"?\\s*[:=]\\s*"?(buy|sell|none)');if(!sm)return null;
+ const sm=last('"?signal"?\\s*[:=]\\s*"?(buy|sell|none)(?![|a-z])');if(!sm)return null;
  const num=k=>{const m=last('"?'+k+'"?\\s*[:=]\\s*"?(-?\\d+(?:\\.\\d+)?)');return m?+m[1]:null};
  const arr=k=>{const m=last('"?'+k+'"?\\s*[:=]\\s*\\[([^\\]]*)\\]');return m?m[1].split(/[,\s]+/).map(Number).filter(Number.isFinite):[]};
- const str=(k,re)=>{const m=last('"?'+k+'"?\\s*[:=]\\s*"?('+re+')');return m?m[1].toLowerCase():null};
+ const str=(k,re)=>{const m=last('"?'+k+'"?\\s*[:=]\\s*"?('+re+')(?![|a-z])');return m?m[1].toLowerCase():null};
  return{signal:sm[1].toLowerCase(),entry:num('entry'),sl:num('sl'),tp1:num('tp1'),tp2:num('tp2'),
   confidence:str('confidence','low|medium|high'),trend:str('trend','up|down|range'),support:arr('support'),resistance:arr('resistance')}}
 
@@ -574,23 +559,29 @@ function stats(list){
  const done=t.filter(j=>j.status=='win'||j.status=='loss'||j.status=='timeout');
  const w=done.filter(j=>j.status=='win').length,l=done.filter(j=>j.status=='loss').length,to=done.filter(j=>j.status=='timeout').length;
  const sumR=done.reduce((a,j)=>a+(j.R||0),0);
- return{all:ok.length,fail:f,trades:t.length,unfilled:t.filter(j=>j.status=='unfilled').length,open:t.filter(j=>j.status=='pending'||j.status=='open').length,
+ return{all:ok.length,fail:f,trades:t.length,buys:t.filter(j=>j.sig=='buy').length,sells:t.filter(j=>j.sig=='sell').length,
+  unfilled:t.filter(j=>j.status=='unfilled').length,open:t.filter(j=>j.status=='pending'||j.status=='open').length,
   w,l,to,done:done.length,sumR,avg:done.length?sumR/done.length:NaN,wr:(w+l)?w/(w+l):NaN}}
 function groupBy(J,f){const m={};J.forEach(j=>{const k=f(j);(m[k]=m[k]||[]).push(j)});return m}
 function tbl(hdr,rows){return `<div style="overflow-x:auto"><table><tr>${hdr.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.join('')}</table></div>`}
 function srow(label,list){const S=stats(list);
- return `<tr><td>${esc(label)}</td><td>${S.all}</td><td>${S.trades}</td><td>${S.unfilled}</td><td>${S.open}</td><td>${S.w}</td><td>${S.l}</td><td>${S.to}</td><td>${isNaN(S.wr)?'-':(S.wr*100).toFixed(0)+'٪'}</td><td>${S.done?S.sumR.toFixed(2):'-'}</td><td>${S.done?S.avg.toFixed(2):'-'}</td></tr>`}
+ return `<tr><td>${esc(label)}</td><td>${S.all}</td><td>${S.trades}</td><td>${S.buys}</td><td>${S.sells}</td><td>${S.unfilled}</td><td>${S.open}</td><td>${S.w}</td><td>${S.l}</td><td>${S.to}</td><td>${isNaN(S.wr)?'-':(S.wr*100).toFixed(0)+'٪'}</td><td>${S.done?S.sumR.toFixed(2):'-'}</td><td>${S.done?S.avg.toFixed(2):'-'}</td></tr>`}
 const fmtS=j=>j.sig=='buy'?'خرید':j.sig=='sell'?'فروش':'—';
 const cell=j=>`${fmtS(j)}${j.sig!='none'?' · '+ST[j.status]+(j.R!=null?` (${j.R}R)`:''):''}`;
 function renderJ(){
  const J=loadJ(),box=$('jBody');
  if(!J.length){box.innerHTML='<div class="sm">هنوز تحلیلی ثبت نشده. با «تحلیل» یا «تحلیل جفتی» شروع کنید.</div>';return}
- const HD=['گروه','تحلیل','معامله','پر نشد','باز','برد','باخت','پایان زمان','نرخ برد','جمع R','میانگین R'];
+ const HD=['گروه','تحلیل','معامله','خرید','فروش','پر نشد','باز','برد','باخت','پایان زمان','نرخ برد','جمع R','میانگین R'];
  const byMode=groupBy(J,j=>j.mode),byMM=groupBy(J,j=>`${MN[j.mode]} | ${j.prov}/${j.model}`);
  const G=groupBy(J.filter(j=>j.status!='fail'),j=>`${j.sym}|${j.tf}|${j.ct}`),prs=[];
  Object.values(G).forEach(a=>{const ai=a.filter(j=>j.mode=='ai').pop(),hy=a.filter(j=>j.mode=='hybrid').pop();if(ai&&hy)prs.push({ai,hy})});
  let h=`<div class="jh">آمار بر اساس حالت</div>`+tbl(HD,Object.keys(byMode).map(k=>srow(MN[k],byMode[k])));
  h+=`<div class="jh">آمار بر اساس حالت و مدل</div>`+tbl(HD,Object.keys(byMM).map(k=>srow(k,byMM[k])));
+ const trades=J.filter(j=>j.sig!='none'&&j.status!='fail');
+ if(trades.length){
+  const CFN={low:'اعتماد کم',medium:'اعتماد متوسط',high:'اعتماد زیاد'},byC=groupBy(trades,j=>j.conf||'نامشخص');
+  h+=`<div class="jh">بر اساس اعتماد (اگر اعتماد معنادار باشد، «زیاد» باید بهتر از «کم» عمل کند)</div>`+tbl(HD,Object.keys(byC).map(k=>srow(CFN[k]||k,byC[k])));
+ }
  if(prs.length){
   const agree=prs.filter(p=>p.ai.sig==p.hy.sig).length;
   h+=`<div class="jh">فقط جفت‌ها (همان چارت و همان لحظه): ${prs.length} جفت، توافق جهت ${(agree/prs.length*100).toFixed(0)}٪</div>`;
@@ -603,9 +594,9 @@ function renderJ(){
   J.slice(-30).reverse().map(j=>`<tr><td>${esc(new Date(j.ts).toLocaleString('en-GB',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}))}</td><td>${esc(j.sym+' '+j.tf)}</td><td>${esc(MN[j.mode])}</td><td>${esc(j.prov+'/'+j.model)}</td><td>${fmtS(j)}</td><td>${j.sig=='none'?'-':fp(j.e)}</td><td>${j.sig=='none'?'-':fp(j.sl)}</td><td>${j.sig=='none'?'-':fp(j.t1)}</td><td>${esc(ST[j.status])}${j.note?' ('+esc(j.note)+')':''}</td><td>${j.R==null?'-':j.R}</td></tr>`));
  box.innerHTML=h}
 function csvJ(){
- const J=loadJ(),H=['ts','iso','sym','tf','src','prov','model','mode','signal','entry','sl','tp1','tp2','price','candle_start','status','R','note'];
+ const J=loadJ(),H=['ts','iso','sym','tf','src','prov','model','mode','signal','confidence','entry','sl','tp1','tp2','price','candle_start','status','R','note'];
  const q=v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`;
- const rows=J.map(j=>[j.ts,new Date(j.ts).toISOString(),j.sym,j.tf,j.src,j.prov,j.model,j.mode,j.sig,j.e,j.sl,j.t1,j.t2,j.px,j.ct,j.status,j.R,j.note].map(q).join(','));
+ const rows=J.map(j=>[j.ts,new Date(j.ts).toISOString(),j.sym,j.tf,j.src,j.prov,j.model,j.mode,j.sig,j.conf,j.e,j.sl,j.t1,j.t2,j.px,j.ct,j.status,j.R,j.note].map(q).join(','));
  const blob=new Blob(['\ufeff'+H.join(',')+'\n'+rows.join('\n')],{type:'text/csv;charset=utf-8'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ai_journal.csv';document.body.appendChild(a);a.click();a.remove()}
 
@@ -622,12 +613,12 @@ async function run(mode,ct){
   st('آماده‌سازی تصویر...');const img=await getImage();
   if(AO)drawStructure();
   st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}${AO?' (حالت فقط AI)':' (حالت عادی)'}...`);
-  const text=await callAI((AO?aiOnlyPrompt($('prompt').value):$('prompt').value)+buildCtx(alg),img);
+  const text=await callAI((AO?aiOnlyPrompt($('prompt').value):hybridPrompt($('prompt').value))+buildCtx(alg),img);
   let s=parseSignal(text),full=text;
   if(!s){
    st('JSON خوانده نشد؛ درخواست اصلاح (فقط JSON)...');
    try{
-    const rp=`از تحلیل زیر فقط و فقط یک شیء JSON معتبر و کامل با دقیقاً همین قالب بساز (بدون متن اضافه، بدون کامنت، اعداد ساده با نقطه‌ی اعشار و بدون جداکننده‌ی هزارگان). اگر در تحلیل سیگنال مشخصی نبود signal را none و entry و sl و tp1 و tp2 را null بگذار.\nقالب: ${SCHEMA}\nقیمت لحظه‌ای: ${D.c[D.c.length-1]}\n\nتحلیل:\n${text.slice(-7000)}`;
+    const rp=`از تحلیل زیر فقط و فقط یک شیء JSON معتبر و کامل با همین قالب بساز (بدون متن اضافه، بدون کامنت، اعداد ساده با نقطه‌ی اعشار و بدون جداکننده‌ی هزارگان). قالب فقط نوع مقدارها را نشان می‌دهد؛ مقدارها را از تحلیل بردار. اگر در تحلیل سیگنال مشخصی نبود signal را none و entry و sl و tp1 و tp2 را null بگذار.\nقالب: ${SCHEMA}\nقیمت لحظه‌ای: ${D.c[D.c.length-1]}\n\nتحلیل:\n${text.slice(-7000)}`;
     const t2=await callAI(rp,null);s=parseSignal(t2);full=text+'\n\n— — — (خروجی مرحله‌ی اصلاح JSON) — — —\n'+t2;
    }catch(e){}
   }
