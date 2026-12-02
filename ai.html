@@ -54,6 +54,7 @@ button.s{background:#30363d}
  <label>طول سوینگ (کندل چپ/راست)<input id="swK" type="number" value="5" min="2"></label>
  <label>کندل‌های اخیر برای ساختار<input id="swN" type="number" value="200" min="60"></label>
  <label>نمایش برچسب قیمت روی محور (ممکن است جابه‌جا شود)<input id="axisLbl" type="checkbox"></label>
+ <label>حالت فقط AI (بدون کمک الگوریتم به مدل)<input id="aiOnly" type="checkbox"></label>
 </div>
 <div class="g">
  <label>ارائه‌دهنده<select id="prov">
@@ -372,13 +373,21 @@ function algoLevels(){
  const res=C.filter(x=>x.m>last&&x.m<last*1.2).sort((a,b)=>a.m-b.m),sup=C.filter(x=>x.m<last&&x.m>last*0.8).sort((a,b)=>b.m-a.m);
  return{support:pick(sup),resistance:pick(res)}}
 
+function aiOnlyPrompt(p){
+ return p.replace(' و برچسب‌های ساختار (HH/HL/LH/LL، BOS، CHoCH)','')
+  .replace('، سطوح محاسبه‌شده‌ی خودکار و خلاصه‌ی ساختار الگوریتمی','')
+  .replace(' خلاصه‌ی ساختار الگوریتمی ضمیمه است؛ آن را با داده‌ی کندل‌ها راستی‌آزمایی کن و اگر مخالفی بگو.','')
+  .replace('هم‌پوشانی با EMA یا سطوح خودکار','هم‌پوشانی با EMA')}
+
 function buildCtx(alg){
  const n=nC(),N=Math.min(n,Math.max(30,parseInt($('aiN').value)||150)),s=n-N,intraday=!['1d','3d','1w','1M'].includes(D.tf),m=D.c.length-1;
  const fmt=i=>{const d=new Date(D.ms[i]).toISOString();return intraday?d.slice(0,16).replace('T',' '):d.slice(0,10)};
  let t=`\n\nاطلاعات چارت: منبع ${srcName()} | نماد ${D.sym} | تایم‌فریم ${D.tf} | تعداد کندل بسته‌شده‌ی ارسالی ${N} | قیمت لحظه‌ای ${D.c[m]} | آخرین کندل بسته‌شده: ${fmt(n-1)} با قیمت بسته ${D.c[n-1]} | EMA50 ${D.e50[n-1].toFixed(pr)} (خط نارنجی) | EMA200 ${D.e200[n-1].toFixed(pr)} (خط آبی) | ATR14 ${atrC().toFixed(pr)} | زمان حال UTC: ${new Date().toISOString().slice(0,16).replace('T',' ')}.`;
  if(!D.x)t+=`\nکندل ناتمام فعلی (${fmt(m)}): باز ${D.o[m].toFixed(pr)} | بالا ${D.h[m].toFixed(pr)} | پایین ${D.l[m].toFixed(pr)} | فعلی ${D.c[m].toFixed(pr)}`;
- t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
- try{t+=structText(computeStructure())}catch(e){}
+ if(!$('aiOnly').checked){
+  t+=`\nسطوح محاسبه‌شده‌ی خودکار (سقف و کف‌های چرخشی): حمایت ${JSON.stringify(alg.support)} | مقاومت ${JSON.stringify(alg.resistance)}`;
+  try{t+=structText(computeStructure())}catch(e){}
+ }
  if($('sendNum').checked){const rows=[];
   for(let i=s;i<n;i++)rows.push(`${fmt(i)}|${D.o[i].toFixed(pr)}|${D.h[i].toFixed(pr)}|${D.l[i].toFixed(pr)}|${D.c[i].toFixed(pr)}|${Math.round(D.v[i])}`);
   t+=`\n${N} کندل بسته‌شده (زمان UTC | باز | بالا | پایین | بسته | حجم):\n`+rows.join('\n')}
@@ -460,7 +469,7 @@ const nums=a=>(Array.isArray(a)?a:[]).map(Number).filter(x=>Number.isFinite(x)&&
 function render(s,alg,text){
  const last=D.c[D.c.length-1],near=x=>x>last*0.7&&x<last*1.3;
  let sup=s?nums(s.support).filter(near):[],res=s?nums(s.resistance).filter(near):[],src='هوش مصنوعی';
- if(!sup.length&&!res.length){sup=alg.support;res=alg.resistance;src='محاسبه‌ی خودکار'}
+ if(!sup.length&&!res.length&&!$('aiOnly').checked){sup=alg.support;res=alg.resistance;src='محاسبه‌ی خودکار'}
  let sig=s&&s.signal||'none',e=+(s&&s.entry),sl=+(s&&s.sl),t1=+(s&&s.tp1),t2=+(s&&s.tp2),warn='';
  if(sig!='buy'&&sig!='sell')sig='none';
  if(sig!='none'){const buy=sig=='buy',ok=[e,sl,t1].every(Number.isFinite)&&(buy?(sl<e&&e<t1):(sl>e&&e>t1));
@@ -479,7 +488,7 @@ function render(s,alg,text){
  $('lv').innerHTML=L.slice().sort((a,b)=>b.p-a.p).map(x=>`<span class="chip" style="border:1px solid ${x.col};color:${x.col}">${esc(x.t)} ${fp(x.p)}${hid.includes(x)?' (روی چارت مخفی؛ نزدیک خط دیگر)':''}</span>`).join('');
  const cls=sig=='buy'?'buy':sig=='sell'?'sell':'none',title=sig=='buy'?'🟢 خرید (BUY)':sig=='sell'?'🔴 فروش (SELL)':'⚪ بدون معامله';
  const CF={low:'کم',medium:'متوسط',high:'زیاد'},TR={up:'صعودی',down:'نزولی',range:'رنج'};
- let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)} · ${esc($('prov').value)}</span></div><div class="cb">`;
+ let h=`<div class="card"><div class="ch ${cls}"><span>${title}</span><span class="badge">${esc(D.sym)} ${esc(D.tf)} · ${esc($('prov').value)}${$('aiOnly').checked?' · فقط AI':''}</span></div><div class="cb">`;
  if(sig!='none'){
   h+=`<div class="k"><div><small>ورود</small><b>${fp(e)}</b></div><div><small>حد ضرر</small><b style="color:#ef5350">${fp(sl)}</b></div><div><small>هدف ۱</small><b style="color:#26a69a">${fp(t1)}</b></div><div><small>هدف ۲</small><b style="color:#26a69a">${fp(t2)}</b></div></div>`;
   const rr1=Math.abs(t1-e)/Math.abs(e-sl),rr2=Number.isFinite(t2)?Math.abs(t2-e)/Math.abs(e-sl):NaN;
@@ -502,10 +511,13 @@ async function go(){
   persist();$('card').innerHTML='';
   if(!(await loadChart(false)))return;
   await pollOnce(3);
-  clearLines();drawStructure();const alg=algoLevels();
+  clearLines();const ao=$('aiOnly').checked;
+  if(ao){clearStruct();applyMarkers()}else drawStructure();
+  const alg=algoLevels();
   st('آماده‌سازی تصویر...');const img=await getImage();
-  st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}...`);
-  const text=await callAI($('prompt').value+buildCtx(alg),img);
+  if(ao)drawStructure();
+  st(`در حال تحلیل با ${$('prov').value} / ${$('model').value}${ao?' (حالت فقط AI)':''}...`);
+  const text=await callAI((ao?aiOnlyPrompt($('prompt').value):$('prompt').value)+buildCtx(alg),img);
   let s=parseSignal(text),full=text;
   if(!s){
    st('JSON خوانده نشد؛ درخواست اصلاح (فقط JSON)...');
