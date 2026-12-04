@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>استراتژی تطبیقی: روند + رنج</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0e1117;color:#d7dbe0;font:13px/1.6 sans-serif;margin:0;padding:0 8px 24px}
+#top{position:sticky;top:0;z-index:20;background:#0e1117;padding:6px 0 4px;border-bottom:1px solid #1c2330}
+.row{display:flex;flex-wrap:nowrap;gap:3px;align-items:flex-end}
+.row label{flex:1 1 0;min-width:0;font-size:11px;gap:0}
+.row label:nth-child(1){flex:1.4 1 0}
+label{display:flex;flex-direction:column;font-size:11px;color:#9aa4b2;gap:2px}
+label.ck{flex-direction:row;align-items:center;gap:8px;font-size:12px;color:#c9d1d9}
+input,select,textarea{background:#0e1117;color:#eee;border:1px solid #30363d;border-radius:6px;padding:6px;font-size:14px;min-width:0;width:100%}
+#top input,#top select{font-size:12px!important;padding:2px 4px;height:26px;border-radius:5px}
+input[type=checkbox]{width:20px;height:20px;flex:none}
+button{background:#2962ff;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;margin:4px 4px 0 0;cursor:pointer}
+button.s{background:#30363d}
+#top button{padding:0 7px;font-size:15px;height:26px;min-width:28px;line-height:1;margin:0;border-radius:5px;flex:none}
+#st{background:#161b22;border-radius:8px;padding:6px 8px;margin:6px 0;font-size:12px}
+#live{padding:2px 4px;font-size:10px;direction:ltr;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chart{width:100%;height:clamp(300px,52vh,520px)}
+details{background:#161b22;border-radius:8px;padding:8px;margin:8px 0}
+summary{cursor:pointer;color:#c9d1d9}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(170px,100%),1fr));gap:8px;margin:8px 0}
+.h3{grid-column:1/-1;color:#c9d1d9;font-weight:bold;border-bottom:1px solid #30363d;margin-top:6px}
+.card{background:#161b22;border:1px solid #30363d;border-radius:12px;overflow:hidden;margin:8px 0}
+.ch{padding:10px 14px;font-size:16px;font-weight:bold;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.buy{background:#0f3d36;color:#4dd9c0}.sell{background:#4a1f1f;color:#ff8a80}.none{background:#2a2f3a;color:#c9d1d9}
+.cb{padding:10px 14px;line-height:1.9}
+.k{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0}
+.k div{background:#0e1117;border-radius:8px;padding:8px;text-align:center}
+.k small{display:block;color:#9aa4b2;font-size:11px}.k b{font-size:15px;direction:ltr;display:inline-block}
+.sm{color:#9aa4b2;font-size:12px}.warn{color:#ffb74d}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0}
+td,th{border:1px solid #30363d;padding:4px 6px;text-align:center;white-space:nowrap}
+th{background:#0e1117;color:#9aa4b2}
+tr.clk{cursor:pointer}tr.clk:hover{background:#1c2330}tr.sel{background:#1f2a44}tr.rp{opacity:.55}
+.best{background:#12372f}
+.tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:11px;background:#30363d}
+.tPB{background:#1b3a5c}.tBK{background:#4a3a12}.tRG{background:#3b2a52}
+</style>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head><body>
+<header id="top">
+ <div class="row">
+  <label title="نماد">🪙<input id="sym" value="BTCUSDT"></label>
+  <label title="تایم‌فریم ورود">⏱<select id="tf"><option>1m</option><option>3m</option><option>5m</option><option selected>15m</option><option>30m</option><option>1h</option><option>2h</option><option>4h</option><option>6h</option><option>12h</option><option>1d</option></select></label>
+  <label title="منبع داده">📡<select id="src"><option value="auto">⚙ Auto</option><option value="binance">Binance</option><option value="bybit-spot">By·Spot</option><option value="bybit-linear">By·Fut</option></select></label>
+  <button id="bLoad" title="دریافت چارت و محاسبه">⟳</button>
+  <button id="bCopy" class="s" title="کپی خلاصه‌ی آخرین سیگنال">📋</button>
+  <button id="bBeep" class="s" title="هشدار صوتی/عنوان برای سیگنال تازه">🔕</button>
+ </div>
+ <div id="live">—</div>
+</header>
+<div id="st">آماده. نماد و تایم‌فریم را انتخاب و ⟳ را بزنید.</div>
+<div id="regBox" class="sm"></div>
+<div id="chart" dir="ltr"></div>
+<div id="sCard"></div>
+<div id="sList" class="tw"></div>
+
+<details open><summary>تنظیمات (تشخیص رژیم بازار + سه نوع سیگنال)</summary>
+<div class="sm">ADX رژیم را تعیین می‌کند: ADX بالای حد بالا = روند، پایین حد پایین = رنج، بین آن دو = رژیم قبلی حفظ می‌شود (تا مدام عوض نشود). در روند: سیگنال پولبک (PB) و شکست ادامه‌دهنده (BK) فقط در جهت روند تایم‌فریم بالا. در رنج: برگشت از لبه‌ی محدوده (RG) به سمت میانه. ورود همیشه باز شدن کندل بعد، فقط کندل‌های بسته‌شده.</div>
+<div class="g">
+ <div class="h3">رژیم</div>
+ <label>ADX حد بالا (روند)<input id="adxHi" type="number" value="25" min="10"></label>
+ <label>ADX حد پایین (رنج)<input id="adxLo" type="number" value="20" min="5"></label>
+ <div class="h3">انواع سیگنال</div>
+ <label class="ck"><input id="usePB" type="checkbox" checked>PB: پولبک به EMA (در روند)</label>
+ <label class="ck"><input id="useBK" type="checkbox" checked>BK: شکست ادامه‌دهنده (در روند)</label>
+ <label class="ck"><input id="useRG" type="checkbox" checked>RG: برگشت از لبه‌ی رنج</label>
+ <div class="h3">روند (PB و BK)</div>
+ <label>تایم‌فریم روند<select id="htfSel"><option value="auto">خودکار (۴ برابر ورود)</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option></select></label>
+ <label>طول EMA روند (تایم‌فریم بالا)<input id="htfLen" type="number" value="50" min="5"></label>
+ <label>طول EMA پولبک<input id="emaF" type="number" value="21" min="3"></label>
+ <label>پنجره‌ی پولبک (کندل)<input id="P" type="number" value="6" min="1"></label>
+ <label>حداکثر عمق پولبک (ATR)<input id="depth" type="number" step="0.1" value="2" min="0.1"></label>
+ <label>حداقل RSI خرید پولبک / (۱۰۰ منهای آن) فروش (۰ = خاموش)<input id="rsiMin" type="number" value="0" min="0" max="100"></label>
+ <label>طول شکست BK (کندل)<input id="brkLen" type="number" value="20" min="5"></label>
+ <label>حداکثر فاصله از EMA در BK (ATR)<input id="extMax" type="number" step="0.5" value="3" min="0.5"></label>
+ <div class="h3">رنج (RG)</div>
+ <label>طول محدوده (کندل)<input id="rLen" type="number" value="40" min="10"></label>
+ <label>حداقل پهنای محدوده (ATR)<input id="rMin" type="number" step="0.5" value="3" min="1"></label>
+ <label>حداکثر پهنای محدوده (ATR)<input id="rMax" type="number" step="0.5" value="12" min="2"></label>
+ <label>فاصله‌ی منطقه‌ی لبه (ATR)<input id="edge" type="number" step="0.1" value="0.5" min="0"></label>
+ <label>RSI برای RG: خرید ≤ این / فروش ≥ (۱۰۰ منهای آن) (۰ = خاموش)<input id="rgRsi" type="number" value="40" min="0" max="100"></label>
+ <label>هدف RG<select id="rgTp"><option value="mid">میانه‌ی محدوده</option><option value="opp">نزدیک لبه‌ی مقابل</option></select></label>
+ <label>حداقل R:R برای RG<input id="rgMinRR" type="number" step="0.1" value="1" min="0.3"></label>
+ <div class="h3">مشترک</div>
+ <label>بافر حد ضرر (ATR)<input id="buf" type="number" step="0.05" value="0.2" min="0"></label>
+ <label>هدف روند (R)<input id="tpR" type="number" step="0.25" value="2" min="0.5"></label>
+ <label>حداقل ریسک (ATR)<input id="minRisk" type="number" step="0.1" value="0.3" min="0"></label>
+ <label>حداکثر ریسک (ATR)<input id="maxRisk" type="number" step="0.5" value="5" min="0.5"></label>
+ <label>حداکثر کارمزد نسبت به ریسک (R؛ ۰ = خاموش)<input id="maxCost" type="number" step="0.05" value="0.25" min="0"></label>
+ <label>فاصله‌ی حداقل بین دو سیگنال هم‌نوع (کندل)<input id="cooldown" type="number" value="3" min="0"></label>
+ <label>حداکثر نگهداری (کندل)<input id="hold" type="number" value="100" min="5"></label>
+ <label>کارمزد هر طرف ٪<input id="fee" type="number" step="0.01" value="0.05" min="0"></label>
+ <label>جهت<select id="dirF"><option value="0">هر دو</option><option value="1">فقط خرید</option><option value="-1">فقط فروش</option></select></label>
+ <label>تعداد کندل دریافتی<input id="total" type="number" value="10000" min="500" max="20000"></label>
+</div>
+<label>نمادهای اسکن چندنمادی (با کاما)<input id="symList" value="BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT,DOGEUSDT"></label>
+<button id="bScan">بک‌تست چندنمادی (۶۰٪ اول / ۴۰٪ آخر جدا)</button>
+<div id="scanBody" class="tw"></div>
+</details>
+<details><summary>راهنما</summary><div class="sm">برچسب‌ها: PB پولبک، BK شکست، RG رنج. فلش خاکستری = کنارگذاشته‌شده یا تکراری. با کلیک روی ردیف، سطوح ورود/حد ضرر/هدف (و برای RG لبه‌ها و میانه) روی چارت می‌آید. جدول «به تفکیک نوع» نشان می‌دهد کدام نوع سیگنال واقعاً سود می‌دهد؛ نوعی که جمع R خالصش منفی است را خاموش کنید. اسکن چندنمادی هر نماد را جدا بک‌تست می‌کند و ۶۰٪ اول و ۴۰٪ آخر داده را جدا نشان می‌دهد تا بیش‌برازش دیده شود. ⚠ ابزار پیشنهاد معامله نیست؛ کارمزد لحاظ شده ولی لغزش نه؛ اگر در یک کندل هم حد ضرر و هم هدف لمس شود، باخت حساب می‌شود.</div></details>
+
+<script>
+const $=id=>document.getElementById(id);
+const TFMS={'1m':6e4,'3m':18e4,'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'6h':216e5,'12h':432e5,'1d':864e5};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fp=x=>Number.isFinite(x)?(x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toFixed(6)):'-';
+const st=t=>$('st').textContent=t;
+
+// CORE-START ----------------------------------------------------------------
+function atrArr(D,n){const a=new Array(n).fill(NaN);let v=0;
+ for(let i=1;i<n;i++){const tr=Math.max(D.h[i]-D.l[i],Math.abs(D.h[i]-D.c[i-1]),Math.abs(D.l[i]-D.c[i-1]));v=i<=14?(v*(i-1)+tr)/i:(v*13+tr)/14;a[i]=i>=14?v:NaN}
+ return a}
+function adxArr(D,n,len){len=len||14;const out=new Array(n).fill(NaN);if(n<2*len+2)return out;
+ let trS=0,pS=0,mS=0;
+ const dm=i=>{const up=D.h[i]-D.h[i-1],dn=D.l[i-1]-D.l[i];
+  return[Math.max(D.h[i]-D.l[i],Math.abs(D.h[i]-D.c[i-1]),Math.abs(D.l[i]-D.c[i-1])),(up>dn&&up>0)?up:0,(dn>up&&dn>0)?dn:0]};
+ for(let i=1;i<=len;i++){const[t,p,m]=dm(i);trS+=t;pS+=p;mS+=m}
+ const dx=new Array(n).fill(NaN);
+ const calc=()=>{const pd=trS>0?100*pS/trS:0,md=trS>0?100*mS/trS:0,s=pd+md;return s>0?100*Math.abs(pd-md)/s:0};
+ dx[len]=calc();
+ for(let i=len+1;i<n;i++){const[t,p,m]=dm(i);trS=trS-trS/len+t;pS=pS-pS/len+p;mS=mS-mS/len+m;dx[i]=calc()}
+ let adx=0;for(let i=len;i<2*len;i++)adx+=dx[i];adx/=len;out[2*len-1]=adx;
+ for(let i=2*len;i<n;i++){adx=(adx*(len-1)+dx[i])/len;out[i]=adx}
+ return out}
+function emaArr(c,n,len){const k=2/(len+1),o=new Array(n).fill(NaN);if(n<len)return o;let s=0;for(let i=0;i<len;i++)s+=c[i];let e=s/len;o[len-1]=e;for(let i=len;i<n;i++){e=c[i]*k+e*(1-k);o[i]=e}return o}
+function rsiArr(c,n,len){len=len||14;const o=new Array(n).fill(NaN);if(n<=len)return o;let g=0,l=0;
+ for(let i=1;i<=len;i++){const d=c[i]-c[i-1];if(d>0)g+=d;else l-=d}
+ g/=len;l/=len;o[len]=l===0?100:100-100/(1+g/l);
+ for(let i=len+1;i<n;i++){const d=c[i]-c[i-1];g=(g*(len-1)+(d>0?d:0))/len;l=(l*(len-1)+(d<0?-d:0))/len;o[i]=l===0?100:100-100/(1+g/l)}
+ return o}
+function htfTrend(D,n,S){
+ const ht=S.htfMs,len=S.htfLen,k=2/(len+1),out=new Array(n).fill(0);
+ let cur=null,lastC=NaN,closes=[],e=NaN,state=0;
+ for(let j=0;j<n;j++){
+  const b=Math.floor(D.ms[j]/ht);
+  if(cur!==null&&b!==cur){
+   closes.push(lastC);
+   if(closes.length===len){let s=0;for(const x of closes)s+=x;e=s/len}
+   else if(closes.length>len){e=lastC*k+e*(1-k)}
+   if(Number.isFinite(e))state=lastC>e?1:lastC<e?-1:0}
+  cur=b;lastC=D.c[j];out[j]=state}
+ return out}
+function regimeArr(X,n,S){const out=new Array(n).fill(0);let r=0;
+ for(let j=0;j<n;j++){const x=X[j];if(Number.isFinite(x)){if(x>=S.adxHi)r=1;else if(x<=S.adxLo)r=-1}out[j]=r}
+ return out}
+function detect(D,n,S){
+ const A=atrArr(D,n),E=emaArr(D.c,n,S.emaF),Rs=rsiArr(D.c,n,14),X=adxArr(D,n,14),H=htfTrend(D,n,S),G=regimeArr(X,n,S);
+ const sigs=[],lastPB={'1':-1,'-1':-1};
+ const start=Math.max(S.emaF,S.rLen,S.brkLen,30);
+ function push(setup,dir,j,ext,tpP,x){
+  const a=A[j],prov=(j+1>=n),entry=prov?D.c[j]:D.o[j+1];
+  const stop=dir>0?ext-S.buf*a:ext+S.buf*a,risk=Math.abs(entry-stop);
+  const tp=tpP!=null?tpP:entry+dir*S.tpR*risk;
+  const sig=Object.assign({i:j,ms:D.ms[j],dir,setup,ext,entry,sl:stop,tp,risk,prov,atr:a,rsi:Rs[j],adx:X[j],reg:G[j],htf:H[j],
+   skip:false,why:null,rep:false,ei:j+1,cost:risk>0?2*S.fee*entry/risk:null,ema:E[j]},x||{});
+  if(!(risk>0)||(dir>0?stop>=entry:stop<=entry)){sig.skip=true;sig.why='stop'}
+  else if(risk<S.minRisk*a){sig.skip=true;sig.why='risk-small'}
+  else if(risk>S.maxRisk*a){sig.skip=true;sig.why='risk-big'}
+  if(!sig.skip&&(dir>0?tp<=entry:tp>=entry)){sig.skip=true;sig.why='stop'}
+  if(!sig.skip&&setup==='RG'&&Math.abs(tp-entry)/risk<S.rgMinRR){sig.skip=true;sig.why='rr'}
+  if(!sig.skip&&S.maxCost>0&&sig.cost>S.maxCost){sig.skip=true;sig.why='cost'}
+  if(!sig.skip&&S.dirF!==0&&S.dirF!==dir){sig.skip=true;sig.why='dir'}
+  if(!sig.skip){let lv=-1e9;for(let z=sigs.length-1;z>=0;z--){const q=sigs[z];if(!q.skip&&q.dir===dir&&q.setup===setup){lv=q.i;break}}
+   if(j-lv<S.cooldown){sig.skip=true;sig.rep=true;sig.why='cooldown'}}
+  sigs.push(sig);return sig}
+ for(let j=start;j<n;j++){
+  const a=A[j],e=E[j];if(!(a>0)||!Number.isFinite(e)||!Number.isFinite(G[j]))continue;
+  if(G[j]===1&&H[j]!==0){
+   const dir=H[j];
+   if(S.usePB){
+    let touch=-1;
+    for(let x=j;x>j-S.P&&x>=0;x--){if(dir>0?D.l[x]<=E[x]:D.h[x]>=E[x]){touch=x;break}}
+    if(touch>=0&&touch>lastPB[dir]){
+     const trig=dir>0?(D.c[j]>e&&D.c[j]>D.o[j]&&D.c[j]>D.h[j-1]):(D.c[j]<e&&D.c[j]<D.o[j]&&D.c[j]<D.l[j-1]);
+     let ok=trig;
+     if(ok&&S.rsiMin>0){const r=Rs[j];if(!Number.isFinite(r)||(dir>0?r<S.rsiMin:r>100-S.rsiMin))ok=false}
+     if(ok){
+      let ext=dir>0?Infinity:-Infinity;
+      for(let x=Math.max(0,j-S.P+1);x<=j;x++){if(dir>0){if(D.l[x]<ext)ext=D.l[x]}else{if(D.h[x]>ext)ext=D.h[x]}}
+      const depth=dir>0?(E[touch]-ext)/a:(ext-E[touch])/a;
+      if(depth<=S.depth){lastPB[dir]=j;push('PB',dir,j,ext,null,{depth:Math.max(0,depth)})}}}}
+   if(S.useBK){
+    let hh=-Infinity,ll=Infinity;
+    for(let x=j-S.brkLen;x<j;x++){if(D.h[x]>hh)hh=D.h[x];if(D.l[x]<ll)ll=D.l[x]}
+    const trig=dir>0?(D.c[j]>hh&&D.c[j]>D.o[j]):(D.c[j]<ll&&D.c[j]<D.o[j]);
+    const far=Math.abs(D.c[j]-e)/a;
+    if(trig&&far<=S.extMax){
+     let ext=dir>0?Infinity:-Infinity;
+     for(let x=Math.max(0,j-2);x<=j;x++){if(dir>0){if(D.l[x]<ext)ext=D.l[x]}else{if(D.h[x]>ext)ext=D.h[x]}}
+     push('BK',dir,j,ext,null,{lvl:dir>0?hh:ll})}}}
+  if(G[j]===-1&&S.useRG){
+   let top=-Infinity,bot=Infinity;
+   for(let x=j-S.rLen;x<j;x++){if(D.h[x]>top)top=D.h[x];if(D.l[x]<bot)bot=D.l[x]}
+   const w=(top-bot)/a;
+   if(w>=S.rMin&&w<=S.rMax){
+    const mid=(top+bot)/2,rs=Rs[j],edge=S.edge*a;
+    if(D.l[j]<=bot+edge&&D.c[j]>D.o[j]&&D.c[j]>bot&&(S.rgRsi<=0||(Number.isFinite(rs)&&rs<=S.rgRsi))){
+     const ext=Math.min(D.l[j],bot);
+     push('RG',1,j,ext,S.rgTp==='mid'?mid:top-0.5*a,{top,bot,mid})}
+    else if(D.h[j]>=top-edge&&D.c[j]<D.o[j]&&D.c[j]<top&&(S.rgRsi<=0||(Number.isFinite(rs)&&rs>=100-S.rgRsi))){
+     const ext=Math.max(D.h[j],top);
+     push('RG',-1,j,ext,S.rgTp==='mid'?mid:bot+0.5*a,{top,bot,mid})}}}}
+ return{sigs,ema:E,reg:G,adx:X}}
+function simSig(sig,D,n,S){
+ if(sig.skip||sig.rep||sig.ei>=n)return{status:'pending'};
+ const dir=sig.dir,e=sig.entry,sl=sig.sl,tp=sig.tp,b=sig.ei;const end=Math.min(n-1,b+S.hold);
+ const cost=2*S.fee*e/sig.risk;
+ for(let k=b;k<=end;k++){
+  const hs=dir>0?D.l[k]<=sl:D.h[k]>=sl,ht=dir>0?D.h[k]>=tp:D.l[k]<=tp;
+  if(hs)return{status:'loss',R:-1,net:-1-cost,k};
+  if(ht){const R=Math.abs(tp-e)/sig.risk;return{status:'win',R,net:R-cost,k}}}
+ if(b+S.hold<=n-1){const k=b+S.hold,R=dir*(D.c[k]-e)/sig.risk;return{status:'timeout',R,net:R-cost,k}}
+ return{status:'open'}}
+function markOverlap(sigs,D,n,S){
+ const open=[];
+ for(const s of sigs){
+  if(s.skip)continue;
+  const par=open.find(o=>o.dir===s.dir&&o.exit>=s.ei);
+  if(par){s.rep=true;s.skip=true;s.why='overlap';continue}
+  const r=simSig(s,D,n,S);s.res=r;
+  open.push({dir:s.dir,exit:(r.status==='win'||r.status==='loss'||r.status==='timeout')?r.k:Infinity})}
+ return sigs}
+function stats(sigs,f){
+ const t=sigs.filter(s=>!s.skip&&s.res&&(s.res.status==='win'||s.res.status==='loss'||s.res.status==='timeout')&&(!f||f(s)));
+ const w=t.filter(s=>s.res.status==='win').length,l=t.filter(s=>s.res.status==='loss').length;
+ const sum=t.reduce((a,s)=>a+s.res.net,0);
+ return{n:t.length,w,l,to:t.length-w-l,sum,avg:t.length?sum/t.length:0,wr:t.length?100*w/t.length:0}}
+// CORE-END ------------------------------------------------------------------
+
+function readS(){
+ const g=(id,d)=>{const v=parseFloat($(id).value);return Number.isFinite(v)?v:d};
+ const tf=$('tf').value,tfm=TFMS[tf],hs=$('htfSel').value;let hm=hs==='auto'?tfm*4:TFMS[hs];if(!(hm>tfm))hm=tfm*4;
+ return{tf,htfMs:hm,htfLen:Math.max(5,g('htfLen',50)|0),adxHi:g('adxHi',25),adxLo:Math.min(g('adxLo',20),g('adxHi',25)),
+  usePB:$('usePB').checked,useBK:$('useBK').checked,useRG:$('useRG').checked,
+  emaF:Math.max(3,g('emaF',21)|0),P:Math.max(1,g('P',6)|0),depth:g('depth',2),rsiMin:g('rsiMin',0),brkLen:Math.max(5,g('brkLen',20)|0),extMax:g('extMax',3),
+  rLen:Math.max(10,g('rLen',40)|0),rMin:g('rMin',3),rMax:g('rMax',12),edge:g('edge',0.5),rgRsi:g('rgRsi',40),rgTp:$('rgTp').value,rgMinRR:g('rgMinRR',1),
+  buf:g('buf',0.2),tpR:g('tpR',2),minRisk:g('minRisk',0.3),maxRisk:g('maxRisk',5),maxCost:g('maxCost',0.25),cooldown:g('cooldown',3),hold:g('hold',100),
+  fee:g('fee',0.05)/100,dirF:parseInt($('dirF').value)||0}}
+const SETIDS=['sym','tf','src','adxHi','adxLo','usePB','useBK','useRG','htfSel','htfLen','emaF','P','depth','rsiMin','brkLen','extMax','rLen','rMin','rMax','edge','rgRsi','rgTp','rgMinRR','buf','tpR','minRisk','maxRisk','maxCost','cooldown','hold','fee','dirF','total','symList'];
+function saveSet(){try{const o={};SETIDS.forEach(id=>{const e=$(id);o[id]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('rg_set1',JSON.stringify(o))}catch(e){}}
+function loadSet(){try{const o=JSON.parse(localStorage.getItem('rg_set1')||'null');if(!o)return;SETIDS.forEach(id=>{const e=$(id);if(e&&o[id]!==undefined){if(e.type==='checkbox')e.checked=!!o[id];else e.value=o[id]}})}catch(e){}}
+loadSet();SETIDS.forEach(id=>$(id).addEventListener('change',()=>{saveSet();if(D)recompute()}));
+
+/* ---------- داده ---------- */
+let D=null,chart=null,cs=null,emaS=null,ACT=null,loadSeq=0,RES=null,SEL=null,priceLines=[],lastSigKey='',beep=false,pollT=null;
+const BYIV={'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','12h':'720','1d':'D'};
+const nC=()=>D.c.length-(D.x?0:1);
+async function fetchT(url,ms){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||15000);try{return await fetch(url,{signal:ac.signal})}finally{clearTimeout(t)}}
+async function histBinance(sym,tf,total,seq){
+ for(const b of['https://data-api.binance.vision','https://api.binance.com']){
+  try{let out=[],end=Date.now()+86400000;
+   while(out.length<total){if(seq!==loadSeq)return null;
+    const r=await fetchT(`${b}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=1000&endTime=${end}`);if(!r.ok)throw 0;
+    const a=await r.json();if(!a.length)break;out=a.concat(out);end=a[0][0]-1;st(`Binance ${sym}: ${out.length}/${total}`);if(a.length<1000)break}
+   if(!out.length)throw 0;out=out.slice(-total);
+   return{rows:out.map(k=>({ms:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})),x:out[out.length-1][6]<Date.now(),act:{type:'binance',base:b}}}catch(e){}}
+ return null}
+async function histBybit(cat,sym,tf,total,seq){
+ const iv=BYIV[tf];if(!iv)return null;
+ for(const b of['https://api.bybit.com','https://api.bytick.com']){
+  try{let rows=[],end=Date.now()+86400000;
+   while(rows.length<total){if(seq!==loadSeq)return null;
+    const r=await fetchT(`${b}/v5/market/kline?category=${cat}&symbol=${sym}&interval=${iv}&limit=1000&end=${end}`);if(!r.ok)throw 0;
+    const j=await r.json();if(j.retCode!==0)throw 0;const a=j.result&&j.result.list;if(!a||!a.length)break;
+    const asc=a.slice().reverse().map(k=>({ms:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
+    rows=asc.concat(rows);end=asc[0].ms-1;st(`Bybit ${sym}: ${rows.length}/${total}`);if(a.length<1000)break}
+   if(!rows.length)throw 0;rows=rows.slice(-total);
+   return{rows,x:rows[rows.length-1].ms+TFMS[tf]<=Date.now(),act:{type:'bybit',cat,base:b}}}catch(e){}}
+ return null}
+async function loadHistory(sym,tf,total,seq){
+ const v=$('src').value,list=v==='auto'?['binance','bybit-spot','bybit-linear']:[v];
+ for(const s of list){
+  const h=s==='binance'?await histBinance(sym,tf,total,seq):await histBybit(s==='bybit-spot'?'spot':'linear',sym,tf,total,seq);
+  if(seq!==loadSeq)return null;if(h)return h}
+ return null}
+async function loadChart(){
+ const sym=$('sym').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,''),tf=$('tf').value,total=Math.min(20000,Math.max(500,parseInt($('total').value)||10000));
+ const seq=++loadSeq;st('دریافت داده...');
+ const H=await loadHistory(sym,tf,total,seq);if(seq!==loadSeq)return;
+ if(!H||H.rows.length<200){st('داده دریافت نشد: نماد/تایم‌فریم/اینترنت را بررسی کنید.');return}
+ const R=H.rows;ACT=H.act;
+ D={sym,tf,ms:R.map(r=>r.ms),t:R.map(r=>Math.floor(r.ms/1000)),o:R.map(r=>r.o),h:R.map(r=>r.h),l:R.map(r=>r.l),c:R.map(r=>r.c),v:R.map(r=>r.v),x:H.x};
+ const last=D.c[D.c.length-1],pr=last<0.1?6:last<10?4:2;
+ const el=$('chart');el.innerHTML='';if(chart)chart.remove();priceLines=[];SEL=null;
+ chart=LightweightCharts.createChart(el,{width:el.clientWidth,height:el.clientHeight||440,layout:{background:{color:'#0e1117'},textColor:'#9aa4b2'},
+  grid:{vertLines:{color:'#161b22'},horzLines:{color:'#161b22'}},rightPriceScale:{borderColor:'#30363d'},timeScale:{borderColor:'#30363d',timeVisible:true,rightOffset:6}});
+ cs=chart.addCandlestickSeries({priceFormat:{type:'price',precision:pr,minMove:Math.pow(10,-pr)},upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+ emaS=chart.addLineSeries({color:'#42a5f5',lineWidth:1,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false});
+ cs.setData(D.t.map((x,i)=>({time:x,open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]})));
+ chart.subscribeClick(p=>{if(!p||!p.time||!RES)return;let best=null,bd=1e18;RES.sigs.forEach(s=>{const d=Math.abs(D.t[s.i]-p.time);if(d<bd){bd=d;best=s}});if(best&&bd<=TFMS[D.tf]/1000*1.5)selectSig(best)});
+ recompute(true);st(`چارت ${sym} ${tf} آماده | ${D.c.length} کندل (≈ ${(D.c.length*TFMS[tf]/864e5).toFixed(1)} روز) | منبع: ${ACT.type==='binance'?'Binance':'Bybit '+ACT.cat}`);
+ startPoll()}
+window.addEventListener('resize',()=>{if(chart){const el=$('chart');chart.applyOptions({width:el.clientWidth,height:el.clientHeight||440})}});
+
+/* ---------- محاسبه و نمایش ---------- */
+const RN={1:'📈 روند',[-1]:'↔ رنج',0:'—'};
+function recompute(first){
+ if(!D)return;const n=nC(),S=readS();
+ const r=detect(D,n,S);markOverlap(r.sigs,D,n,S);RES={n,S,sigs:r.sigs,ema:r.ema,reg:r.reg,adx:r.adx};
+ const ed=[];for(let i=Math.max(0,D.t.length-3000);i<n;i++)if(Number.isFinite(r.ema[i]))ed.push({time:D.t[i],value:r.ema[i]});emaS.setData(ed);
+ const li=n-1,cnt={1:0,'-1':0};for(let i=Math.max(0,n-500);i<n;i++)if(r.reg[i])cnt[r.reg[i]]++;
+ $('regBox').textContent=`رژیم فعلی: ${RN[r.reg[li]]} | ADX ${Number.isFinite(r.adx[li])?r.adx[li].toFixed(0):'-'} | ۵۰۰ کندل اخیر: روند ${cnt[1]} / رنج ${cnt[-1]}`;
+ drawMarkers();renderList();
+ if(first)chart.timeScale().setVisibleLogicalRange({from:Math.max(0,D.c.length-120),to:D.c.length+6});
+ const ls=r.sigs.filter(s=>!s.skip).slice(-1)[0];
+ if(SEL){const s=r.sigs.find(x=>x.ms===SEL.ms&&x.setup===SEL.setup&&x.dir===SEL.dir);if(s){SEL=s;drawSel(s);renderCard(s)}else{SEL=null;clearSel();renderCard(null)}}
+ else renderCard(null);
+ if(ls){const key=D.sym+'|'+D.tf+'|'+ls.ms+ls.setup;if(lastSigKey&&key!==lastSigKey&&n-1-ls.i<=1)alertNew(ls);lastSigKey=key}}
+function drawMarkers(){
+ const M=[],from=Math.max(0,RES.n-800);
+ RES.sigs.filter(s=>s.i>=from).forEach(s=>{const g=s.skip||s.rep,col=g?'#7d8590':(s.dir>0?'#26a69a':'#ef5350');
+  M.push({time:D.t[s.i],position:s.dir>0?'belowBar':'aboveBar',color:col,shape:s.dir>0?'arrowUp':'arrowDown',text:g?'':s.setup,size:g?0.6:1})});
+ M.sort((a,b)=>a.time-b.time);cs.setMarkers(M)}
+function clearSel(){priceLines.forEach(l=>{try{cs.removePriceLine(l)}catch(e){}});priceLines=[]}
+function drawSel(s){
+ clearSel();const pl=(p,c,t,ls)=>priceLines.push(cs.createPriceLine({price:p,color:c,lineWidth:1,lineStyle:ls,axisLabelVisible:true,title:t}));
+ pl(s.entry,'#c9d1d9','E',1);pl(s.sl,'#ef5350','SL',0);pl(s.tp,'#26a69a','TP',0);
+ if(s.setup==='RG'){pl(s.top,'#d500f9','TOP',2);pl(s.bot,'#d500f9','BOT',2);pl(s.mid,'#7d8590','MID',3)}}
+function selectSig(s){SEL=s;drawSel(s);renderCard(s);renderList();
+ chart.timeScale().setVisibleLogicalRange({from:Math.max(0,s.i-70),to:Math.min(D.c.length+6,s.i+40)})}
+const WHY={stop:'حد ضرر/هدف نامعتبر','risk-small':'ریسک خیلی کم','risk-big':'ریسک خیلی زیاد',rr:'R:R کم',cost:'کارمزد نسبت به ریسک زیاد',dir:'جهت فیلتر شده',cooldown:'تکراری (فاصله کم)',overlap:'تکراری (معامله باز)'};
+const SL_={win:'برد',loss:'باخت',timeout:'پایان زمان',open:'باز',pending:'—'};
+const SN={PB:'پولبک در روند',BK:'شکست ادامه‌دهنده',RG:'برگشت از لبه‌ی رنج'};
+const tstr=ms=>new Date(ms).toISOString().slice(5,16).replace('T',' ');
+function renderCard(s){
+ const b=$('sCard');if(!s){b.innerHTML='';return}
+ const g=s.skip||s.rep,r=s.res||{},cls=g?'none':(s.dir>0?'buy':'sell'),rr=Math.abs(s.tp-s.entry)/s.risk;
+ let h=`<div class="card"><div class="ch ${cls}"><span>${s.dir>0?'🟢 خرید':'🔴 فروش'} · ${SN[s.setup]}${g?' · کنارگذاشته‌شده':''}</span><span class="sm">${esc(D.sym)} ${esc(D.tf)} · ${tstr(s.ms)} UTC</span></div><div class="cb">`;
+ if(g)h+=`<div class="warn">${esc(WHY[s.why]||s.why||'')}</div>`;
+ h+=`<div class="k"><div><small>ورود${s.prov?' (تقریبی؛ باز شدن کندل بعد)':''}</small><b>${fp(s.entry)}</b></div><div><small>حد ضرر</small><b style="color:#ef5350">${fp(s.sl)}</b></div><div><small>هدف</small><b style="color:#26a69a">${fp(s.tp)}</b></div><div><small>R:R</small><b>${rr>0?rr.toFixed(2):'-'}</b></div></div>`;
+ h+=`<div class="sm">رژیم: ${RN[s.reg]} · ADX: ${Number.isFinite(s.adx)?s.adx.toFixed(0):'-'} · RSI: ${Number.isFinite(s.rsi)?s.rsi.toFixed(0):'-'} · ATR: ${fp(s.atr)} · کارمزد رفت‌وبرگشت ≈ ${s.cost!=null?s.cost.toFixed(2)+'R':'-'}${s.setup==='RG'?` · محدوده: ${fp(s.bot)} تا ${fp(s.top)}`:''}</div>`;
+ if(!g)h+=`<div>نتیجه‌ی شبیه‌سازی: <b>${SL_[r.status]||'—'}</b>${r.net!=null?` (${r.net.toFixed(2)}R خالص)`:''}</div>`;
+ b.innerHTML=h+'</div></div>'}
+function renderList(){
+ const box=$('sList');if(!RES){box.innerHTML='';return}
+ const sg=RES.sigs,rows=sg.slice(-15).reverse().map((s,ix)=>{
+  const g=s.skip||s.rep,r=s.res||{};
+  return`<tr class="clk${SEL&&SEL.ms===s.ms&&SEL.setup===s.setup&&SEL.dir===s.dir?' sel':''}${g?' rp':''}" data-k="${sg.length-1-ix}"><td>${tstr(s.ms)}</td><td>${s.dir>0?'خرید':'فروش'}</td><td><span class="tag t${s.setup}">${s.setup}</span></td><td>${g?esc(WHY[s.why]||s.why||'کنار'):'اصلی'}</td><td>${s.cost!=null?s.cost.toFixed(2):'-'}</td><td>${g?'-':(Math.abs(s.tp-s.entry)/s.risk).toFixed(1)}</td><td>${g?'-':(SL_[r.status]||'—')}</td><td>${!g&&r.net!=null?r.net.toFixed(2):'-'}</td></tr>`}).join('');
+ const S=stats(sg),why={};sg.filter(s=>s.skip).forEach(s=>why[s.why]=(why[s.why]||0)+1);
+ const wtxt=Object.keys(why).map(k=>`${WHY[k]||k}: ${why[k]}`).join(' · ');
+ const days=(RES.n*TFMS[D.tf]/864e5).toFixed(1);
+ const cut=Math.floor(RES.n*0.6),f=(nm)=>s=>s.setup===nm;
+ let bt='<table><tr><th>نوع</th><th>معاملات</th><th>نرخ برد</th><th>جمع R خالص</th><th>میانگین R</th><th>۶۰٪ اول (جمع R)</th><th>۴۰٪ آخر (جمع R)</th></tr>';
+ for(const nm of['PB','BK','RG','ALL']){const ff=nm==='ALL'?null:f(nm),a=stats(sg,ff),b1=stats(sg,s=>(!ff||ff(s))&&s.i<cut),b2=stats(sg,s=>(!ff||ff(s))&&s.i>=cut);
+  bt+=`<tr><td>${nm==='ALL'?'همه':nm}</td><td>${a.n}</td><td>${a.wr.toFixed(0)}٪</td><td>${a.sum.toFixed(2)}</td><td>${a.avg.toFixed(2)}</td><td>${b1.sum.toFixed(2)} (${b1.n})</td><td>${b2.sum.toFixed(2)} (${b2.n})</td></tr>`}
+ bt+='</table>';
+ box.innerHTML=`<div class="sm">بازه ≈ ${days} روز · همه: ${sg.length} · معتبر: ${S.n} (برد ${S.w} / باخت ${S.l} / پایان زمان ${S.to})</div>${wtxt?`<div class="sm">کنارگذاشته‌شده‌ها: ${esc(wtxt)}</div>`:''}<div class="sm">به تفکیک نوع:</div>${bt}<table><tr><th>زمان UTC</th><th>جهت</th><th>نوع</th><th>وضعیت</th><th>کارمزد R</th><th>R:R</th><th>نتیجه</th><th>R خالص</th></tr>${rows}</table>`;
+ box.onclick=ev=>{const tr=ev.target.closest&&ev.target.closest('tr.clk');if(tr){const s=RES.sigs[+tr.dataset.k];if(s)selectSig(s)}}}
+
+/* ---------- زنده + هشدار ---------- */
+function startPoll(){clearInterval(pollT);pollT=setInterval(pollOnce,10000);pollOnce()}
+function applyK(k){const n=D.ms.length,last=D.ms[n-1];if(k.t<last)return false;
+ if(k.t===last){D.o[n-1]=k.o;D.h[n-1]=k.h;D.l[n-1]=k.l;D.c[n-1]=k.c;D.v[n-1]=k.v;const px=D.x;D.x=k.x;return D.x!==px}
+ D.ms.push(k.t);D.t.push(Math.floor(k.t/1000));D.o.push(k.o);D.h.push(k.h);D.l.push(k.l);D.c.push(k.c);D.v.push(k.v);D.x=k.x;return true}
+async function pollOnce(){
+ if(!D||!ACT)return;
+ try{let arr=[];
+  if(ACT.type==='binance'){const r=await fetchT(`${ACT.base}/api/v3/klines?symbol=${D.sym}&interval=${D.tf}&limit=4`,8000);const a=await r.json();if(!Array.isArray(a))return;
+   arr=a.map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:k[6]<Date.now()}))}
+  else{const r=await fetchT(`${ACT.base}/v5/market/kline?category=${ACT.cat}&symbol=${D.sym}&interval=${BYIV[D.tf]}&limit=4`,8000);const j=await r.json();const a=j.result&&j.result.list;if(!a)return;
+   arr=a.slice().reverse().map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5],x:+k[0]+TFMS[D.tf]<=Date.now()}))}
+  const nb=nC();let ch=false;
+  arr.forEach(k=>{if(applyK(k))ch=true;const i=D.ms.length-1;cs.update({time:D.t[i],open:D.o[i],high:D.h[i],low:D.l[i],close:D.c[i]})});
+  $('live').textContent='🟢 '+(ACT.type==='binance'?'Binance':'Bybit')+' | '+D.sym+' '+D.tf+' | '+fp(D.c[D.c.length-1])+' | '+new Date().toLocaleTimeString('en-GB');
+  if(ch||nC()!==nb)recompute(false)}catch(e){}}
+function alertNew(s){
+ const t=s.setup+' '+(s.dir>0?'BUY ':'SELL ')+D.sym+' '+D.tf;st('🔔 سیگنال تازه ('+s.setup+'): '+(s.dir>0?'خرید':'فروش')+' | ورود ≈ '+fp(s.entry)+' | SL '+fp(s.sl)+' | TP '+fp(s.tp));
+ document.title='🔔 '+t;
+ if(beep){try{const ac=new (window.AudioContext||window.webkitAudioContext)(),o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);o.frequency.value=s.dir>0?880:440;g.gain.value=0.08;o.start();setTimeout(()=>{o.stop();ac.close()},350)}catch(e){}}}
+$('bBeep').onclick=()=>{beep=!beep;$('bBeep').textContent=beep?'🔔':'🔕';st(beep?'هشدار صوتی روشن شد.':'هشدار صوتی خاموش شد.')};
+$('bCopy').onclick=async()=>{if(!RES){return}const s=RES.sigs.filter(x=>!x.skip).slice(-1)[0];if(!s){st('سیگنال معتبری نیست.');return}
+ const t=`${D.sym} ${D.tf} ${s.setup} ${s.dir>0?'BUY':'SELL'} | Entry ${fp(s.entry)} | SL ${fp(s.sl)} | TP ${fp(s.tp)}`;
+ try{await navigator.clipboard.writeText(t);st('کپی شد: '+t)}catch(e){st(t)}};
+
+/* ---------- اسکن چندنمادی ---------- */
+$('bScan').onclick=async()=>{
+ const syms=$('symList').value.split(',').map(s=>s.trim().toUpperCase().replace(/[^A-Z0-9]/g,'')).filter(Boolean).slice(0,12);
+ if(!syms.length)return;const tf=$('tf').value,total=Math.min(20000,Math.max(500,parseInt($('total').value)||10000)),S=readS();
+ const seq=++loadSeq;const rows=[];let tot={a:[],b:[]};
+ for(const sym of syms){
+  st(`اسکن ${sym}...`);const H=await loadHistory(sym,tf,total,seq);if(seq!==loadSeq)return;
+  if(!H||H.rows.length<300){rows.push({sym,err:true});continue}
+  const R=H.rows,DD={ms:R.map(r=>r.ms),o:R.map(r=>r.o),h:R.map(r=>r.h),l:R.map(r=>r.l),c:R.map(r=>r.c)};
+  const n=H.x?R.length:R.length-1;
+  const d=detect(DD,n,S);markOverlap(d.sigs,DD,n,S);const cut=Math.floor(n*0.6);
+  const all=stats(d.sigs),b1=stats(d.sigs,s=>s.i<cut),b2=stats(d.sigs,s=>s.i>=cut);
+  const per={};for(const nm of['PB','BK','RG'])per[nm]=stats(d.sigs,s=>s.setup===nm);
+  rows.push({sym,all,b1,b2,per,days:n*TFMS[tf]/864e5});tot.a.push(b1);tot.b.push(b2)}
+ let h='<table><tr><th>نماد</th><th>معاملات</th><th>معامله/روز</th><th>جمع R</th><th>میانگین R</th><th>۶۰٪ اول</th><th>۴۰٪ آخر</th><th>PB</th><th>BK</th><th>RG</th></tr>';
+ let sA=0,nA=0,s1=0,n1=0,s2=0,n2=0;
+ rows.forEach(r=>{if(r.err){h+=`<tr><td>${esc(r.sym)}</td><td colspan="9">دریافت نشد</td></tr>`;return}
+  sA+=r.all.sum;nA+=r.all.n;s1+=r.b1.sum;n1+=r.b1.n;s2+=r.b2.sum;n2+=r.b2.n;
+  h+=`<tr><td>${esc(r.sym)}</td><td>${r.all.n}</td><td>${(r.all.n/r.days).toFixed(2)}</td><td>${r.all.sum.toFixed(2)}</td><td>${r.all.avg.toFixed(2)}</td><td>${r.b1.sum.toFixed(2)} (${r.b1.n})</td><td>${r.b2.sum.toFixed(2)} (${r.b2.n})</td><td>${r.per.PB.sum.toFixed(1)} (${r.per.PB.n})</td><td>${r.per.BK.sum.toFixed(1)} (${r.per.BK.n})</td><td>${r.per.RG.sum.toFixed(1)} (${r.per.RG.n})</td></tr>`});
+ h+=`<tr class="best"><td>جمع</td><td>${nA}</td><td>-</td><td>${sA.toFixed(2)}</td><td>${nA?(sA/nA).toFixed(2):'-'}</td><td>${s1.toFixed(2)} (${n1})</td><td>${s2.toFixed(2)} (${n2})</td><td colspan="3">—</td></tr></table>`;
+ $('scanBody').innerHTML=h+'<div class="sm">اگر جمع ۶۰٪ اول مثبت و ۴۰٪ آخر منفی (یا برعکس) باشد، نتیجه پایدار نیست. تنظیمات را روی ۶۰٪ اول تنظیم کنید و فقط ۴۰٪ آخر را برای آزمون نگاه کنید.</div>';
+ st('اسکن تمام شد.')};
+
+$('bLoad').onclick=loadChart;$('sym').addEventListener('keydown',e=>{if(e.key==='Enter')loadChart()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D)pollOnce()});
+loadChart();
+</script></body></html>
