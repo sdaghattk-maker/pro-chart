@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Breakout Springboard MTF - Real Crypto Live</title>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg: #0d1117;
+    --card-bg: rgba(22, 27, 34, 0.94);
+    --border: #30363d;
+    --text-pri: #f0f6fc;
+    --text-sec: #8b949e;
+    --up: #238636;
+    --up-bright: #2ea043;
+    --up-glow: #3fb950;
+    --down: #da3633;
+    --down-bright: #f85149;
+    --down-glow: #ff7b72;
+    --gold: #d29922;
+    --target: #388bfd;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body {
+    background: var(--bg);
+    color: var(--text-pri);
+    overflow: hidden;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    background: rgba(13, 17, 23, 0.98);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 20;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .logo-box {
+    background: linear-gradient(135deg, #f0883e, #d29922);
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    color: #fff;
+    font-size: 14px;
+  }
+  .brand-text h1 {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.4px;
+  }
+  .brand-text span {
+    font-size: 9.5px;
+    color: var(--text-sec);
+  }
+  .controls {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  select, button {
+    background: #21262d;
+    border: 1px solid var(--border);
+    color: var(--text-pri);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    outline: none;
+    cursor: pointer;
+  }
+  button:hover { background: #30363d; }
+
+  /* Main Container */
+  #main-stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  #chart-container {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  #overlay-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  /* Top Right Status Banner */
+  #top-banner {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: var(--card-bg);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 6px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    font-size: 10px;
+    z-index: 15;
+  }
+  .banner-item { display: flex; flex-direction: column; gap: 1px; }
+  .banner-item span:first-child { font-size: 8px; color: var(--text-sec); font-weight: 600; text-transform: uppercase; }
+  .banner-item span:last-child { font-size: 11px; font-weight: 700; color: #fff; font-family: monospace; }
+
+  /* Bottom Dock: Flexbox Grid that NEVER overlaps */
+  #bottom-dock {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 75px; /* Price axis safe margin */
+    display: flex;
+    gap: 10px;
+    align-items: flex-end;
+    justify-content: space-between;
+    z-index: 15;
+    pointer-events: none;
+  }
+
+  .hud-panel {
+    background: var(--card-bg);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+    pointer-events: auto;
+    direction: ltr;
+  }
+
+  /* Left Panel: Close position */
+  #panel-left {
+    width: 250px;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    font-size: 10.5px;
+  }
+  .hud-title {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--text-sec);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 5px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding-bottom: 3px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .scale-header {
+    display: flex;
+    justify-content: space-between;
+    font-size: 8px;
+    color: #6e7681;
+    margin-bottom: 2px;
+    font-weight: 600;
+  }
+  .tf-scale-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .tf-label {
+    width: 24px;
+    font-weight: 700;
+    color: var(--text-pri);
+    font-size: 10px;
+  }
+  .slider-track {
+    flex: 1;
+    height: 5px;
+    background: #21262d;
+    border-radius: 3px;
+    position: relative;
+    overflow: hidden;
+  }
+  .slider-fill {
+    height: 100%;
+    background: #388bfd;
+    border-radius: 3px;
+    transition: width 0.3s;
+  }
+  .slider-pointer {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px;
+    height: 9px;
+    background: #fff;
+    box-shadow: 0 0 4px #fff;
+  }
+  .pct-badge {
+    width: 36px;
+    text-align: right;
+    font-weight: 700;
+    font-family: monospace;
+    font-size: 10px;
+    color: #58a6ff;
+  }
+  .pct-badge.hot { color: var(--up-glow); }
+  .pct-badge.cool { color: var(--down-glow); }
+
+  /* Right Panel: MTF Dashboard Engine */
+  #panel-right {
+    width: 310px;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    font-size: 10.5px;
+  }
+  .brand-badge {
+    font-size: 8.5px;
+    letter-spacing: 0.8px;
+    color: #e3b341;
+    font-weight: 800;
+    text-transform: uppercase;
+  }
+  .mtf-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 2px;
+  }
+  .mtf-table th {
+    font-size: 8px;
+    color: var(--text-sec);
+    text-align: left;
+    padding: 2px 3px;
+    font-weight: 600;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .mtf-table td {
+    padding: 3px 3px;
+    font-size: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.03);
+    white-space: nowrap;
+  }
+  .status-tag {
+    display: inline-block;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+  .status-tag.break-up {
+    background: rgba(46, 160, 67, 0.2);
+    color: #3fb950;
+    border: 1px solid rgba(63, 185, 80, 0.4);
+  }
+  .status-tag.break-dn {
+    background: rgba(248, 81, 73, 0.2);
+    color: #ff7b72;
+    border: 1px solid rgba(255, 123, 114, 0.4);
+  }
+  .status-tag.no-break {
+    background: rgba(110, 118, 129, 0.15);
+    color: #8b949e;
+  }
+  .conf-bar {
+    margin-top: 5px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 800;
+    font-size: 10px;
+  }
+  .conf-pill {
+    padding: 2px 6px;
+    border-radius: 8px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    background: #21262d;
+  }
+  .conf-pill.bull { background: #238636; color: #fff; }
+  .conf-pill.bear { background: #da3633; color: #fff; }
+  .conf-pill.neutral { background: #30363d; color: #8b949e; }
+
+  /* Mobile & Small Screen Adaptation: Tab Switcher or Vertical Stack */
+  .hud-tab-bar {
+    display: none;
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    right: 75px;
+    z-index: 18;
+    background: rgba(22, 27, 34, 0.95);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px;
+    gap: 4px;
+  }
+  .hud-tab-bar button {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: var(--text-sec);
+    padding: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border-radius: 4px;
+  }
+  .hud-tab-bar button.active {
+    background: #1f6feb;
+    color: #fff;
+  }
+
+  @media (max-width: 768px) {
+    #bottom-dock {
+      right: 65px;
+      bottom: 44px; /* Space above tab bar */
+    }
+    .hud-tab-bar {
+      display: flex;
+    }
+    #panel-left, #panel-right {
+      width: 100%;
+      max-width: 100%;
+    }
+    #panel-left.tab-hidden, #panel-right.tab-hidden {
+      display: none !important;
+    }
+  }
+
+  #loading-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 2px;
+    width: 0;
+    background: #388bfd;
+    z-index: 30;
+    transition: width 0.3s;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading-bar"></div>
+
+<header>
+  <div class="brand">
+    <div class="logo-box">⤢</div>
+    <div class="brand-text">
+      <h1>BREAKOUT SPRINGBOARD MTF</h1>
+      <span>Responsive Layout · Independent Dock · Binance Live</span>
+    </div>
+  </div>
+  <div class="controls">
+    <select id="sel-sym">
+      <option value="BTCUSDT">BTC/USDT</option>
+      <option value="ETHUSDT">ETH/USDT</option>
+      <option value="SOLUSDT">SOL/USDT</option>
+      <option value="XRPUSDT">XRP/USDT</option>
+      <option value="DOGEUSDT">DOGE/USDT</option>
+      <option value="PAXGUSDT">PAXG/USDT</option>
+    </select>
+    <select id="sel-tf">
+      <option value="1m">1m</option>
+      <option value="5m" selected>5m</option>
+      <option value="15m">15m</option>
+      <option value="1h">1h</option>
+    </select>
+    <button id="btn-refresh">⟳ بروزرسانی</button>
+  </div>
+</header>
+
+<div id="main-stage">
+  <div id="chart-container"></div>
+  <canvas id="overlay-canvas"></canvas>
+
+  <!-- Top Info Banner -->
+  <div id="top-banner">
+    <div class="banner-item">
+      <span>وضعیت الگو</span>
+      <span id="st-phase" style="color: var(--gold);">SEARCHING BOX...</span>
+    </div>
+    <div class="banner-item">
+      <span>باکس چارت</span>
+      <span id="st-box-h">0.00</span>
+    </div>
+    <div class="banner-item">
+      <span>تأییدیه MTF</span>
+      <span id="st-conf" style="color: #58a6ff;">0 / 6</span>
+    </div>
+  </div>
+
+  <!-- Bottom Dock: Container preventing any overlap -->
+  <div id="bottom-dock">
+    <!-- Left HUD: Position in Last Candles -->
+    <div class="hud-panel" id="panel-left">
+      <div class="hud-title">
+        <span>Close In Last Candles</span>
+        <span style="color: #58a6ff;">● LIVE</span>
+      </div>
+      <div class="scale-header">
+        <span>LOW 0%</span>
+        <span>MID 50%</span>
+        <span>HIGH 100%</span>
+      </div>
+      <div id="scales-rows"></div>
+    </div>
+
+    <!-- Right HUD: MTF Confidence Dashboard -->
+    <div class="hud-panel" id="panel-right">
+      <div class="hud-title">
+        <span class="brand-badge">MTF SPRINGBOARD ENGINE</span>
+        <span id="mtf-time">UTC</span>
+      </div>
+      <table class="mtf-table">
+        <thead>
+          <tr>
+            <th>TF</th>
+            <th>Spring</th>
+            <th>Range</th>
+            <th>Target</th>
+            <th>Prog</th>
+          </tr>
+        </thead>
+        <tbody id="mtf-rows"></tbody>
+      </table>
+      <div class="conf-bar">
+        <span>CONFIDENCE:</span>
+        <span class="conf-pill neutral" id="conf-pill">0 / 6 NO BREAK</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Tab Bar (Active on phone screens) -->
+  <div class="hud-tab-bar">
+    <button id="tab-btn-engine" class="active">داشبورد شکست (MTF)</button>
+    <button id="tab-btn-scales">اسلایدر کندل‌ها</button>
+  </div>
+</div>
+
+<script>
+const MTF_SPECS = [
+  { name: '1m', tf: '1m' },
+  { name: '5m', tf: '5m' },
+  { name: '15m', tf: '15m' },
+  { name: '30m', tf: '30m' },
+  { name: '1h', tf: '1h' },
+  { name: '4h', tf: '4h' }
+];
+
+let chart, candleSeries;
+let canvas, ctx;
+let currentSymbol = 'BTCUSDT';
+let currentTF = '5m';
+let chartCandles = [];
+let mtfDataCache = {};
+let mtfBoxCache = {};
+let detectedBox = null;
+let liveWs = null;
+let nativePriceLines = [];
+
+function setLoading(pct) {
+  const bar = document.getElementById('loading-bar');
+  bar.style.width = pct + '%';
+  if (pct >= 100) setTimeout(() => { bar.style.width = '0'; }, 400);
+}
+
+function fmtP(val) {
+  if (val == null || !Number.isFinite(val)) return '0.00';
+  if (Math.abs(val) >= 1000) return val.toFixed(2);
+  if (Math.abs(val) >= 10) return val.toFixed(3);
+  return val.toFixed(4);
+}
+
+// Fetch Binance Klines
+async function fetchBinanceKlines(symbol, interval, limit = 400) {
+  const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return data.map(d => ({
+      time: Math.floor(d[0] / 1000),
+      open: parseFloat(d[1]),
+      high: parseFloat(d[2]),
+      low: parseFloat(d[3]),
+      close: parseFloat(d[4]),
+      volume: parseFloat(d[5])
+    }));
+  } catch (err) {
+    console.warn(`Binance fetch error (${interval}):`, err);
+    return null;
+  }
+}
+
+// Fallback data generator
+function generateFallbackCrypto(symbol, interval = '5m') {
+  const multMap = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
+  const step = multMap[interval] || 300;
+  const bars = [];
+  let t = Math.floor(Date.now() / 1000) - (120 * step);
+  let p = symbol.startsWith('BTC') ? 92400 : symbol.startsWith('ETH') ? 3420 : 185;
+  for (let i = 0; i < 120; i++) {
+    let o = p;
+    let delta = (Math.random() - 0.49) * (p * 0.0035);
+    let c = o + delta;
+    let h = Math.max(o, c) + Math.random() * (p * 0.002);
+    let l = Math.min(o, c) - Math.random() * (p * 0.002);
+    p = c;
+    bars.push({ time: t, open: o, high: h, low: l, close: c, volume: Math.random() * 500 });
+    t += step;
+  }
+  return bars;
+}
+
+// Detect Quiet Box
+function detectQuietSpringboardBox(bars) {
+  const n = bars.length;
+  if (n < 40) return null;
+
+  let bestBox = null;
+  let minRelativeRange = Infinity;
+
+  for (let len = 14; len <= 28; len++) {
+    for (let end = n - 4; end >= n - 35; end--) {
+      const start = end - len;
+      if (start < 15) continue;
+
+      let hi = -Infinity, lo = Infinity;
+      for (let k = start; k <= end; k++) {
+        hi = Math.max(hi, bars[k].high);
+        lo = Math.min(lo, bars[k].low);
+      }
+      const rangeVal = hi - lo;
+      const midPrice = (hi + lo) / 2;
+      const relRange = rangeVal / midPrice;
+
+      const tol = rangeVal * 0.22;
+      let topTouches = 0, botTouches = 0;
+      for (let k = start; k <= end; k++) {
+        if (bars[k].high >= hi - tol) topTouches++;
+        if (bars[k].low <= lo + tol) botTouches++;
+      }
+
+      if (topTouches >= 2 && botTouches >= 2 && relRange < minRelativeRange) {
+        minRelativeRange = relRange;
+        const boxHeight = rangeVal;
+        bestBox = {
+          startIdx: start,
+          endIdx: end,
+          startTime: bars[start].time,
+          endTime: bars[end].time,
+          boxTop: hi,
+          boxBottom: lo,
+          boxHeight: boxHeight,
+          targetUp1: hi + boxHeight * 0.8,
+          targetUp2: hi + boxHeight * 1.6,
+          targetUp3: hi + boxHeight * 2.4,
+          targetDn1: lo - boxHeight * 0.8,
+          targetDn2: lo - boxHeight * 1.6,
+          targetDn3: lo - boxHeight * 2.4
+        };
+      }
+    }
+  }
+
+  if (!bestBox) {
+    const start = n - 26;
+    const end = n - 8;
+    let hi = -Infinity, lo = Infinity;
+    for (let k = start; k <= end; k++) {
+      hi = Math.max(hi, bars[k].high);
+      lo = Math.min(lo, bars[k].low);
+    }
+    const boxHeight = hi - lo;
+    bestBox = {
+      startIdx: start,
+      endIdx: end,
+      startTime: bars[start].time,
+      endTime: bars[end].time,
+      boxTop: hi,
+      boxBottom: lo,
+      boxHeight,
+      targetUp1: hi + boxHeight * 0.8,
+      targetUp2: hi + boxHeight * 1.6,
+      targetUp3: hi + boxHeight * 2.4,
+      targetDn1: lo - boxHeight * 0.8,
+      targetDn2: lo - boxHeight * 1.6,
+      targetDn3: lo - boxHeight * 2.4
+    };
+  }
+  return bestBox;
+}
+
+// Price Lines
+function updateNativePriceLines() {
+  if (!candleSeries || !detectedBox || !chartCandles.length) return;
+
+  nativePriceLines.forEach(l => candleSeries.removePriceLine(l));
+  nativePriceLines = [];
+
+  const box = detectedBox;
+  const latestBar = chartCandles[chartCandles.length - 1];
+
+  const lineBreakUp = candleSeries.createPriceLine({
+    price: box.boxTop,
+    color: '#d29922',
+    lineWidth: 2,
+    lineStyle: LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible: true,
+    title: 'BRK-UP',
+  });
+  nativePriceLines.push(lineBreakUp);
+
+  const lineBreakDn = candleSeries.createPriceLine({
+    price: box.boxBottom,
+    color: '#f85149',
+    lineWidth: 2,
+    lineStyle: LightweightCharts.LineStyle.Dashed,
+    axisLabelVisible: true,
+    title: 'BRK-DN',
+  });
+  nativePriceLines.push(lineBreakDn);
+
+  const isBreakUp = latestBar.close >= box.boxTop;
+  const isBreakDn = latestBar.close <= box.boxBottom;
+
+  if (isBreakUp) {
+    const lineSL = candleSeries.createPriceLine({
+      price: box.boxBottom,
+      color: '#ff5c6c',
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dotted,
+      axisLabelVisible: true,
+      title: 'SL',
+    });
+    nativePriceLines.push(lineSL);
+
+    const tgts = [
+      { p: box.targetUp1, title: 'T1' },
+      { p: box.targetUp2, title: 'T2' },
+      { p: box.targetUp3, title: 'T3' },
+    ];
+    tgts.forEach(tg => {
+      const lineT = candleSeries.createPriceLine({
+        price: tg.p,
+        color: '#2ea043',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: tg.title,
+      });
+      nativePriceLines.push(lineT);
+    });
+  } else if (isBreakDn) {
+    const lineSL = candleSeries.createPriceLine({
+      price: box.boxTop,
+      color: '#ff5c6c',
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Dotted,
+      axisLabelVisible: true,
+      title: 'SL',
+    });
+    nativePriceLines.push(lineSL);
+
+    const tgts = [
+      { p: box.targetDn1, title: 'T1' },
+      { p: box.targetDn2, title: 'T2' },
+      { p: box.targetDn3, title: 'T3' },
+    ];
+    tgts.forEach(tg => {
+      const lineT = candleSeries.createPriceLine({
+        price: tg.p,
+        color: '#f85149',
+        lineWidth: 1,
+        lineStyle: LightweightCharts.LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: tg.title,
+      });
+      nativePriceLines.push(lineT);
+    });
+  }
+}
+
+// Binance Live Stream
+function connectBinanceStream(symbol, interval) {
+  if (liveWs) {
+    liveWs.close();
+    liveWs = null;
+  }
+  const streamName = `${symbol.toLowerCase()}@kline_${interval}`;
+  try {
+    liveWs = new WebSocket(`wss://stream.binance.com:9443/ws/${streamName}`);
+    liveWs.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg && msg.k) {
+        const k = msg.k;
+        const updated = {
+          time: Math.floor(k.t / 1000),
+          open: parseFloat(k.o),
+          high: parseFloat(k.h),
+          low: parseFloat(k.l),
+          close: parseFloat(k.c),
+          volume: parseFloat(k.v)
+        };
+        const lastBar = chartCandles[chartCandles.length - 1];
+        if (lastBar && lastBar.time === updated.time) {
+          chartCandles[chartCandles.length - 1] = updated;
+        } else if (lastBar && updated.time > lastBar.time) {
+          chartCandles.push(updated);
+        }
+        candleSeries.update(updated);
+        refreshHUDLive();
+      }
+    };
+  } catch (e) {
+    console.warn("WebSocket error:", e);
+  }
+}
+
+// Update HUDs
+function refreshHUDLive() {
+  if (!chartCandles.length || !detectedBox) return;
+  const curBar = chartCandles[chartCandles.length - 1];
+  const box = detectedBox;
+
+  document.getElementById('st-box-h').textContent = fmtP(box.boxHeight);
+
+  const isBreakUp = curBar.close > box.boxTop;
+  const isBreakDn = curBar.close < box.boxBottom;
+
+  const stPhase = document.getElementById('st-phase');
+  if (isBreakUp) {
+    stPhase.textContent = "BRK-UP ACTIVE";
+    stPhase.style.color = "var(--up-glow)";
+  } else if (isBreakDn) {
+    stPhase.textContent = "BRK-DN ACTIVE";
+    stPhase.style.color = "var(--down-glow)";
+  } else {
+    stPhase.textContent = "SB BOX (CHARGING)";
+    stPhase.style.color = "var(--gold)";
+  }
+
+  // 1. Position in Last 6 Candles (Left Panel)
+  const scalesDiv = document.getElementById('scales-rows');
+  scalesDiv.innerHTML = '';
+
+  MTF_SPECS.forEach(spec => {
+    const tfBars = mtfDataCache[spec.tf] || chartCandles;
+    const lookback = Math.min(6, tfBars.length);
+    let hi = -Infinity, lo = Infinity;
+    for (let k = tfBars.length - lookback; k < tfBars.length; k++) {
+      hi = Math.max(hi, tfBars[k].high);
+      lo = Math.min(lo, tfBars[k].low);
+    }
+    const rng = Math.max(0.0001, hi - lo);
+    let pct = Math.round(((curBar.close - lo) / rng) * 100);
+
+    const isHot = pct >= 75;
+    const isCool = pct <= 25;
+    const badgeClass = isHot ? 'hot' : (isCool ? 'cool' : '');
+
+    const row = document.createElement('div');
+    row.className = 'tf-scale-row';
+    row.innerHTML = `
+      <span class="tf-label">${spec.name}</span>
+      <div class="slider-track">
+        <div class="slider-fill" style="width: ${Math.min(100, Math.max(0, pct))}%; background: ${isHot ? 'var(--up-bright)' : (isCool ? 'var(--down-bright)' : '#388bfd')}"></div>
+        <div class="slider-pointer" style="left: ${Math.min(100, Math.max(0, pct))}%"></div>
+      </div>
+      <span class="pct-badge ${badgeClass}">${pct}%</span>
+    `;
+    scalesDiv.appendChild(row);
+  });
+
+  // 2. MTF Breakout Table (Right Panel)
+  const mtfTbody = document.getElementById('mtf-rows');
+  mtfTbody.innerHTML = '';
+  let confCount = 0;
+  let dirVote = 0;
+
+  MTF_SPECS.forEach(spec => {
+    const tfBars = mtfDataCache[spec.tf] || chartCandles;
+    const tfLatest = tfBars[tfBars.length - 1] || curBar;
+    const tfBox = mtfBoxCache[spec.tf] || box;
+
+    let tfRangePct = 0;
+    if (tfBars.length >= 14) {
+      let sumTr = 0;
+      for (let i = tfBars.length - 14; i < tfBars.length; i++) {
+        const cPrev = tfBars[i - 1] ? tfBars[i - 1].close : tfBars[i].open;
+        const tr = Math.max(
+          tfBars[i].high - tfBars[i].low,
+          Math.abs(tfBars[i].high - cPrev),
+          Math.abs(tfBars[i].low - cPrev)
+        );
+        sumTr += tr;
+      }
+      const atr = sumTr / 14;
+      tfRangePct = ((atr / tfLatest.close) * 100).toFixed(2);
+    } else {
+      tfRangePct = "0.50";
+    }
+
+    let status = "NO BREAK";
+    let statusClass = "no-break";
+    let targetDisplay = "—";
+    let targetProg = "—";
+
+    if (tfLatest.close > tfBox.boxTop) {
+      status = "BRK UP";
+      statusClass = "break-up";
+      confCount++;
+      dirVote++;
+      targetDisplay = fmtP(tfBox.targetUp1);
+      const p = Math.min(100, Math.round(((tfLatest.close - tfBox.boxTop) / (tfBox.targetUp3 - tfBox.boxTop)) * 100));
+      targetProg = `+${p}%`;
+    } else if (tfLatest.close < tfBox.boxBottom) {
+      status = "BRK DN";
+      statusClass = "break-dn";
+      confCount++;
+      dirVote--;
+      targetDisplay = fmtP(tfBox.targetDn1);
+      const p = Math.min(100, Math.round(((tfBox.boxBottom - tfLatest.close) / (tfBox.boxBottom - tfBox.targetDn3)) * 100));
+      targetProg = `-${p}%`;
+    } else {
+      targetDisplay = fmtP(tfBox.targetUp1);
+    }
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="font-weight:700">${spec.name}</td>
+      <td><span class="status-tag ${statusClass}">${status}</span></td>
+      <td style="color:#58a6ff; font-weight:600">${tfRangePct}%</td>
+      <td style="font-family:monospace; font-size:9.5px; color:#d29922">${targetDisplay}</td>
+      <td style="font-weight:600; color:${status.includes('UP') ? '#3fb950' : (status.includes('DN') ? '#ff7b72' : '#8b949e')}">${targetProg}</td>
+    `;
+    mtfTbody.appendChild(tr);
+  });
+
+  const confPill = document.getElementById('conf-pill');
+  document.getElementById('st-conf').textContent = `${confCount} / 6`;
+  if (confCount >= 2 && dirVote > 0) {
+    confPill.className = "conf-pill bull";
+    confPill.textContent = `${confCount} / 6 BRK UP`;
+  } else if (confCount >= 2 && dirVote < 0) {
+    confPill.className = "conf-pill bear";
+    confPill.textContent = `${confCount} / 6 BRK DN`;
+  } else {
+    confPill.className = "conf-pill neutral";
+    confPill.textContent = `${confCount} / 6 NO BREAK`;
+  }
+
+  updateNativePriceLines();
+}
+
+// Canvas Render Loop
+function renderOverlay() {
+  if (!chart || !candleSeries || !detectedBox || !chartCandles.length) {
+    requestAnimationFrame(renderOverlay);
+    return;
+  }
+
+  const dpr = window.devicePixelRatio || 1;
+  ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+
+  const timeScale = chart.timeScale();
+  const box = detectedBox;
+  const latestBar = chartCandles[chartCandles.length - 1];
+
+  const x1 = timeScale.timeToCoordinate(box.startTime);
+  const x2 = timeScale.timeToCoordinate(box.endTime);
+  const xNow = timeScale.timeToCoordinate(latestBar.time);
+
+  const yTop = candleSeries.priceToCoordinate(box.boxTop);
+  const yBot = candleSeries.priceToCoordinate(box.boxBottom);
+
+  if (x1 != null && yTop != null && yBot != null) {
+    const boxRight = x2 != null ? x2 : (xNow != null ? xNow : x1 + 100);
+    const boxW = Math.max(10, boxRight - x1);
+    const boxH = Math.abs(yBot - yTop);
+    const boxMinY = Math.min(yTop, yBot);
+
+    // 1. Anchored Compression Box
+    ctx.save();
+    ctx.fillStyle = 'rgba(210, 153, 34, 0.12)';
+    ctx.fillRect(x1, boxMinY, boxW, boxH);
+    ctx.strokeStyle = '#d29922';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect(x1, boxMinY, boxW, boxH);
+
+    // Box Label
+    ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillStyle = '#e3b341';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(`SB BOX (${fmtP(box.boxHeight)})`, x1 + boxW / 2, boxMinY - 3);
+    ctx.restore();
+
+    // 2. Converging Trendlines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x1 + boxW * 0.1, boxMinY + boxH * 0.15);
+    ctx.lineTo(x1 + boxW * 0.9, boxMinY + boxH * 0.45);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x1 + boxW * 0.2, boxMinY + boxH * 0.85);
+    ctx.lineTo(x1 + boxW * 0.9, boxMinY + boxH * 0.65);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Extended Projections
+    const extendRight = Math.max(xNow != null ? xNow : boxRight, boxRight + 80);
+    ctx.save();
+    ctx.setLineDash([2, 4]);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(210, 153, 34, 0.6)';
+    ctx.beginPath();
+    ctx.moveTo(boxRight, yTop);
+    ctx.lineTo(extendRight, yTop);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(248, 81, 73, 0.6)';
+    ctx.beginPath();
+    ctx.moveTo(boxRight, yBot);
+    ctx.lineTo(extendRight, yBot);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  requestAnimationFrame(renderOverlay);
+}
+
+// App Load Controller
+async function loadRealData(symbol, tf) {
+  setLoading(20);
+  currentSymbol = symbol;
+  currentTF = tf;
+
+  let mainBars = await fetchBinanceKlines(symbol, tf, 450);
+  if (!mainBars || !mainBars.length) {
+    mainBars = generateFallbackCrypto(symbol, tf);
+  }
+  setLoading(50);
+
+  chartCandles = mainBars;
+  candleSeries.setData(chartCandles);
+
+  detectedBox = detectQuietSpringboardBox(chartCandles);
+  setLoading(70);
+
+  for (let spec of MTF_SPECS) {
+    if (spec.tf === tf) {
+      mtfDataCache[spec.tf] = chartCandles;
+      mtfBoxCache[spec.tf] = detectedBox;
+    } else {
+      const sub = await fetchBinanceKlines(symbol, spec.tf, 60);
+      const bars = (sub && sub.length) ? sub : generateFallbackCrypto(symbol, spec.tf);
+      mtfDataCache[spec.tf] = bars;
+      mtfBoxCache[spec.tf] = detectQuietSpringboardBox(bars) || detectedBox;
+    }
+  }
+  setLoading(100);
+
+  connectBinanceStream(symbol, tf);
+  refreshHUDLive();
+  setTimeout(() => {
+    chart.timeScale().fitContent();
+  }, 100);
+}
+
+// Mobile Tab Toggle logic
+function setupMobileTabs() {
+  const btnEngine = document.getElementById('tab-btn-engine');
+  const btnScales = document.getElementById('tab-btn-scales');
+  const pLeft = document.getElementById('panel-left');
+  const pRight = document.getElementById('panel-right');
+
+  // Default for mobile: show engine, hide scales
+  if (window.innerWidth <= 768) {
+    pLeft.classList.add('tab-hidden');
+    pRight.classList.remove('tab-hidden');
+  }
+
+  btnEngine.onclick = () => {
+    btnEngine.classList.add('active');
+    btnScales.classList.remove('active');
+    pRight.classList.remove('tab-hidden');
+    pLeft.classList.add('tab-hidden');
+  };
+
+  btnScales.onclick = () => {
+    btnScales.classList.add('active');
+    btnEngine.classList.remove('active');
+    pLeft.classList.remove('tab-hidden');
+    pRight.classList.add('tab-hidden');
+  };
+
+  window.addEventListener('resize', () => {
+    if (window.innerWidth > 768) {
+      pLeft.classList.remove('tab-hidden');
+      pRight.classList.remove('tab-hidden');
+    }
+  });
+}
+
+function init() {
+  const container = document.getElementById('chart-container');
+  chart = LightweightCharts.createChart(container, {
+    layout: {
+      background: { color: '#0d1117' },
+      textColor: '#8b949e',
+    },
+    grid: {
+      vertLines: { color: 'rgba(48, 54, 61, 0.35)' },
+      horzLines: { color: 'rgba(48, 54, 61, 0.35)' },
+    },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+    rightPriceScale: {
+      borderColor: '#30363d',
+      scaleMargins: { top: 0.10, bottom: 0.22 }
+    },
+    timeScale: {
+      borderColor: '#30363d',
+      timeVisible: true,
+      secondsVisible: false
+    }
+  });
+
+  candleSeries = chart.addCandlestickSeries({
+    upColor: '#238636',
+    downColor: '#da3633',
+    borderUpColor: '#2ea043',
+    borderDownColor: '#f85149',
+    wickUpColor: '#2ea043',
+    wickDownColor: '#f85149'
+  });
+
+  canvas = document.getElementById('overlay-canvas');
+  ctx = canvas.getContext('2d');
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  setupMobileTabs();
+  requestAnimationFrame(renderOverlay);
+
+  const selSym = document.getElementById('sel-sym');
+  const selTf = document.getElementById('sel-tf');
+  selSym.onchange = () => loadRealData(selSym.value, selTf.value);
+  selTf.onchange = () => loadRealData(selSym.value, selTf.value);
+  document.getElementById('btn-refresh').onclick = () => loadRealData(selSym.value, selTf.value);
+
+  loadRealData(currentSymbol, currentTF);
+}
+
+function resizeCanvas() {
+  const stage = document.getElementById('main-stage');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = stage.clientWidth * dpr;
+  canvas.height = stage.clientHeight * dpr;
+  canvas.style.width = stage.clientWidth + 'px';
+  canvas.style.height = stage.clientHeight + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (chart) chart.resize(stage.clientWidth, stage.clientHeight);
+}
+
+window.onload = init;
+</script>
+</body>
+</html>
